@@ -45,8 +45,10 @@
           inventario: [],
           mensaje: "",
 
-          // Filtros y totalizador en Pedidos
-          filtroEntrega: 'Todos',
+          // Vistas y sub-filtros en Pedidos
+          vistaPedidos: 'activos', // 'activos' | 'confirmados' | 'a_confirmar' | 'entregados' | 'todos'
+          subFiltroConfirmados: 'Todos', // 'Todos' | 'Retiro en Echesortu' | 'Retiro en Zona Sur' | 'Envío'
+          incluirEntregadosEnConfirmados: false,
           incluirDisenoEnTotal: false,
           mostrarTotalizador: true,
 
@@ -385,12 +387,56 @@
             return 'bg-zinc-900/80 text-zinc-300 border border-zinc-700/60';
           },
 
+          esEntregaConfirmada(p) {
+            return ['Envío', 'Retiro en Echesortu', 'Retiro en Zona Sur'].includes(p.modalidad_entrega);
+          },
+
+          get contadoresPedidos() {
+            const activos = this.pedidos.filter((p) => p.estado !== 'Entregado').length;
+            const confirmados = this.pedidos.filter((p) => {
+              if (!this.esEntregaConfirmada(p)) return false;
+              return this.incluirEntregadosEnConfirmados ? true : p.estado !== 'Entregado';
+            }).length;
+            const aConfirmar = this.pedidos.filter((p) => !p.modalidad_entrega || p.modalidad_entrega === '-').length;
+            const entregados = this.pedidos.filter((p) => p.estado === 'Entregado').length;
+            return {
+              activos,
+              confirmados,
+              a_confirmar: aConfirmar,
+              entregados,
+              todos: this.pedidos.length
+            };
+          },
+
           get pedidosFiltrados() {
-            if (this.filtroEntrega === 'Todos') return this.pedidos;
-            if (this.filtroEntrega === 'Sin coordinar') {
+            if (this.vistaPedidos === 'activos') {
+              return this.pedidos.filter((p) => p.estado !== 'Entregado');
+            }
+            if (this.vistaPedidos === 'confirmados') {
+              return this.pedidos.filter((p) => {
+                if (!this.esEntregaConfirmada(p)) return false;
+                if (!this.incluirEntregadosEnConfirmados && p.estado === 'Entregado') return false;
+                if (this.subFiltroConfirmados !== 'Todos' && p.modalidad_entrega !== this.subFiltroConfirmados) return false;
+                return true;
+              });
+            }
+            if (this.vistaPedidos === 'a_confirmar') {
               return this.pedidos.filter((p) => !p.modalidad_entrega || p.modalidad_entrega === '-');
             }
-            return this.pedidos.filter((p) => (p.modalidad_entrega || '-') === this.filtroEntrega);
+            if (this.vistaPedidos === 'entregados') {
+              return this.pedidos.filter((p) => p.estado === 'Entregado');
+            }
+            return this.pedidos;
+          },
+
+          cambiarVistaPedidos(vista) {
+            this.vistaPedidos = vista;
+            if (vista === 'entregados') {
+              this.mostrarTotalizador = false;
+            }
+            if (vista !== 'confirmados') {
+              this.subFiltroConfirmados = 'Todos';
+            }
           },
 
           // Helpers de Renglones de Prendas
@@ -1041,13 +1087,61 @@
           </div>
         </div>
 
-        <!-- FILTROS RÁPIDOS DE ENTREGA -->
-        <div class="flex flex-wrap gap-2 mb-5 text-xs">
-          <template x-for="opt in ['Todos', 'Sin coordinar', 'Retiro en Echesortu', 'Retiro en Zona Sur', 'Envío']" :key="opt">
-            <button @click="filtroEntrega = opt"
-              :class="filtroEntrega === opt ? 'bg-crisGold text-crisDark font-bold shadow' : 'bg-crisCard text-emerald-200 border border-emerald-900/60 hover:text-white'"
-              class="px-3 py-1.5 rounded-xl transition" x-text="opt"></button>
-          </template>
+        <!-- VISTAS PRINCIPALES DE PEDIDOS (CON CONTADORES) -->
+        <div class="flex flex-wrap gap-2 mb-3 text-xs">
+          <button @click="cambiarVistaPedidos('activos')"
+            :class="vistaPedidos === 'activos' ? 'bg-crisGold text-crisDark font-bold shadow' : 'bg-crisCard text-emerald-200 border border-emerald-900/60 hover:text-white'"
+            class="px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+            <span>Activos</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-black/20 font-bold" x-text="contadoresPedidos.activos"></span>
+          </button>
+
+          <button @click="cambiarVistaPedidos('confirmados')"
+            :class="vistaPedidos === 'confirmados' ? 'bg-crisGold text-crisDark font-bold shadow' : 'bg-crisCard text-emerald-200 border border-emerald-900/60 hover:text-white'"
+            class="px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+            <span>Entregas confirmadas</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-black/20 font-bold" x-text="contadoresPedidos.confirmados"></span>
+          </button>
+
+          <button @click="cambiarVistaPedidos('a_confirmar')"
+            :class="vistaPedidos === 'a_confirmar' ? 'bg-crisGold text-crisDark font-bold shadow' : 'bg-crisCard text-emerald-200 border border-emerald-900/60 hover:text-white'"
+            class="px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+            <span>A confirmar</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-black/20 font-bold" x-text="contadoresPedidos.a_confirmar"></span>
+          </button>
+
+          <button @click="cambiarVistaPedidos('entregados')"
+            :class="vistaPedidos === 'entregados' ? 'bg-crisGold text-crisDark font-bold shadow' : 'bg-crisCard text-emerald-200 border border-emerald-900/60 hover:text-white'"
+            class="px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+            <span>Entregados</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-black/20 font-bold" x-text="contadoresPedidos.entregados"></span>
+          </button>
+
+          <button @click="cambiarVistaPedidos('todos')"
+            :class="vistaPedidos === 'todos' ? 'bg-crisGold text-crisDark font-bold shadow' : 'bg-crisCard text-emerald-200 border border-emerald-900/60 hover:text-white'"
+            class="px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+            <span>Todos</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-black/20 font-bold" x-text="contadoresPedidos.todos"></span>
+          </button>
+        </div>
+
+        <!-- SUB-FILTRO SOLO PARA "ENTREGAS CONFIRMADAS" -->
+        <div x-show="vistaPedidos === 'confirmados'" class="flex flex-wrap items-center justify-between gap-2 mb-5 bg-crisCard/50 border border-emerald-900/50 p-2.5 rounded-2xl text-xs">
+          <div class="flex flex-wrap gap-1.5">
+            <template x-for="opt in ['Todos', 'Retiro en Echesortu', 'Retiro en Zona Sur', 'Envío']" :key="opt">
+              <button @click="subFiltroConfirmados = opt"
+                :class="subFiltroConfirmados === opt ? 'bg-emerald-800 text-white font-bold' : 'bg-crisDark text-emerald-300/80 border border-emerald-900/60 hover:text-white'"
+                class="px-2.5 py-1 rounded-lg transition" x-text="opt"></button>
+            </template>
+          </div>
+          <label class="flex items-center gap-1.5 text-emerald-200 cursor-pointer select-none px-1">
+            <input type="checkbox" x-model="incluirEntregadosEnConfirmados" class="accent-crisGold rounded" />
+            <span>Incluir entregados</span>
+          </label>
+        </div>
+
+        <div x-show="pedidosFiltrados.length === 0" class="bg-crisCard/40 border border-emerald-900/50 rounded-3xl p-8 text-center text-sm text-emerald-300/70 mb-5">
+          No hay pedidos en esta vista por el momento.
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
