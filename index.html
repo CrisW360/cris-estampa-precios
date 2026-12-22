@@ -36,6 +36,7 @@
           emailLogin: "",
           passwordLogin: "",
           recordarme: true,
+          _actualizandoEstadoId: null,
 
           customizadorActivo: false, // <-- Cambialo a true cuando quieras reactivarlo
           seccionActiva: 'calculadora',
@@ -784,91 +785,33 @@
           async eliminarItemStock(id) { await supabaseClient.from("inventario").delete().eq("id", id); await this.cargarInventario(); },
 
           async actualizarEstado(p) {
-            const estadoNuevo = p.estado;
+            if (!p || !p.id) return;
+            if (this._actualizandoEstadoId === p.id) return;
+            this._actualizandoEstadoId = p.id;
 
-            const { data, error } = await supabaseClient
-              .from("pedidos")
-              .update({ estado: estadoNuevo })
-              .eq("id", p.id)
-              .select();
+            try {
+              const estadoNuevo = p.estado;
 
-            if (error) {
-              console.error("Error al actualizar estado:", error);
-              alert("No se pudo guardar el estado en Supabase: " + error.message);
-              await this.cargarPedidos();
-              return;
-            }
-
-            if (!data || data.length === 0) {
-              console.warn("UPDATE sin filas afectadas para el pedido:", p.id);
-              alert("Supabase no dio error, pero actualizó 0 filas. Revisá la política RLS de UPDATE en la tabla 'pedidos'.");
-              await this.cargarPedidos();
-              return;
-            }
-
-            p.estado = data[0].estado;
-
-            // Descontar stock solo al pasar a Entregado y si todavía no se descontó
-            if (p.estado === "Entregado" && !p.stock_descontado && Array.isArray(p.items) && p.items.length > 0) {
-              const descontados = [];
-              const sinMatch = [];
-              const conError = [];
-
-              for (const it of p.items) {
-                const cant = Number(it.cantidad) || 0;
-                if (cant <= 0) continue;
-
-                const invMatch = this.inventario.find(
-                  (inv) =>
-                    (inv.prenda || inv.color || inv.talle) &&
-                    this.clavePrendaStock(inv.prenda, inv.color, inv.talle) ===
-                      this.clavePrendaStock(it.prenda, it.color, it.talle)
-                );
-
-                if (invMatch) {
-                  const nuevoStock = Math.max(0, Number(invMatch.stock_actual || 0) - cant);
-                  const { data: invData, error: errStock } = await supabaseClient
-                    .from("inventario")
-                    .update({ stock_actual: nuevoStock })
-                    .eq("id", invMatch.id)
-                    .select();
-
-                  if (errStock || !invData || invData.length === 0) {
-                    console.error("Error al descontar stock:", errStock || "0 filas afectadas");
-                    conError.push(`${cant}x ${invMatch.item}`);
-                  } else {
-                    invMatch.stock_actual = invData[0].stock_actual;
-                    descontados.push(`${cant}x ${invMatch.item}`);
-                  }
-                } else {
-                  sinMatch.push(`${cant}x ${it.prenda} · ${it.color} · T.${it.talle}`);
-                }
-              }
-
-              const { data: flagData, error: errFlag } = await supabaseClient
+              const { data, error } = await supabaseClient
                 .from("pedidos")
-                .update({ stock_descontado: true })
+                .update({ estado: estadoNuevo })
                 .eq("id", p.id)
-                .select();
+                .select("id, estado");
 
-              if (errFlag || !flagData || flagData.length === 0) {
-                console.error("Error al marcar stock_descontado:", errFlag || "0 filas afectadas");
-                alert("El estado cambió a Entregado, pero no se pudo marcar stock_descontado en Supabase.");
-              } else {
-                p.stock_descontado = true;
+              if (error || !data || data.length === 0) {
+                console.error("Error/0 filas en actualizarEstado:", error || data);
+                alert(error ? "Error Supabase: " + error.message : "0 filas actualizadas (revisá RLS).");
+                await this.cargarPedidos();
+                return;
               }
 
-              let aviso = descontados.length
-                ? `Stock descontado: ${descontados.join(", ")}.`
-                : "Pedido entregado (no se encontraron prendas coincidentes en Stock).";
-              if (sinMatch.length) {
-                aviso += ` Sin match en stock: ${sinMatch.join(", ")}.`;
-              }
-              if (conError.length) {
-                aviso += ` Error al descontar: ${conError.join(", ")}.`;
-              }
-              this.mensaje = aviso;
-              setTimeout(() => (this.mensaje = ""), 5000);
+              p.estado = data[0].estado;
+
+              // DESACTIVADO TEMPORALMENTE PARA PRUEBA:
+              // Descuento automático de stock y flag stock_descontado pausados
+              // para aislar si el problema de persistencia viene de esa cadena.
+            } finally {
+              this._actualizandoEstadoId = null;
             }
           },
 
