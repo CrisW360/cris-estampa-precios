@@ -61,7 +61,7 @@
             total: 0,
             etiqueta: "General",
             link_carpeta: "",
-            modalidad_entrega: "Retiro en Echesortu",
+            modalidad_entrega: "-",
             direccion_envio: "",
             lienzo_ok: false,
             items: []
@@ -109,6 +109,7 @@
               'Musculosas',
               'Buzo Cuello Redondo',
               'Buzo Canguro',
+              'Croptops',
               'Bolsas Tote Bags'
             ];
           },
@@ -167,6 +168,11 @@
                   { nombre: 'Verde Bosque', hex: '#065f46' }, { nombre: 'Verde Militar', hex: '#3f6212' },
                   { nombre: 'Chocolate', hex: '#78350f' }, { nombre: 'Bordo', hex: '#831843' }
                 ];
+              case 'Croptops':
+                return [
+                  { nombre: 'Blanco', hex: '#ffffff' },
+                  { nombre: 'Negro', hex: '#111111' }
+                ];
               case 'Bolsas Tote Bags':
                 return [
                   { nombre: 'Natural / Crudo', hex: '#fdfbf7' }, { nombre: 'Negro', hex: '#111111' }
@@ -179,6 +185,8 @@
           tallesDisponibles(prenda = this.tipoPrenda) {
             if (prenda === 'Remeras Niños') {
               return ['4', '6', '8', '10', '12', '14', '16'];
+            } else if (prenda === 'Croptops') {
+              return ['1', '2', '3'];
             } else if (prenda === 'Bolsas Tote Bags') {
               return ['Único'];
             } else {
@@ -322,7 +330,7 @@
               if (error) throw error;
               this.pedidos = (data || []).map((p) => ({
                 ...p,
-                modalidad_entrega: p.modalidad_entrega || 'Retiro en Echesortu',
+                modalidad_entrega: p.modalidad_entrega || '-',
                 direccion_envio: p.direccion_envio || '',
                 lienzo_ok: Boolean(p.lienzo_ok),
                 items: Array.isArray(p.items) ? p.items : []
@@ -373,12 +381,16 @@
           badgeEntregaClase(modalidad) {
             if (modalidad === 'Envío') return 'bg-amber-950/80 text-crisGold border border-crisGold/40';
             if (modalidad === 'Retiro en Zona Sur') return 'bg-sky-950/80 text-sky-300 border border-sky-700/50';
-            return 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/50';
+            if (modalidad === 'Retiro en Echesortu') return 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/50';
+            return 'bg-zinc-900/80 text-zinc-300 border border-zinc-700/60';
           },
 
           get pedidosFiltrados() {
             if (this.filtroEntrega === 'Todos') return this.pedidos;
-            return this.pedidos.filter((p) => (p.modalidad_entrega || 'Retiro en Echesortu') === this.filtroEntrega);
+            if (this.filtroEntrega === 'Sin coordinar') {
+              return this.pedidos.filter((p) => !p.modalidad_entrega || p.modalidad_entrega === '-');
+            }
+            return this.pedidos.filter((p) => (p.modalidad_entrega || '-') === this.filtroEntrega);
           },
 
           // Helpers de Renglones de Prendas
@@ -467,7 +479,7 @@
             return this.inventario.find((inv) => {
               const nombre = String(inv.item || '').toLowerCase();
               return nombre.includes(fila.color.toLowerCase()) && nombre.includes(fila.talle.toLowerCase()) &&
-                (nombre.includes('remera') || nombre.includes('buzo') || nombre.includes('musculosa') || nombre.includes('tote') || aguja.includes('prenda'));
+                (nombre.includes('remera') || nombre.includes('buzo') || nombre.includes('musculosa') || nombre.includes('crop') || nombre.includes('tote') || aguja.includes('prenda'));
             });
           },
 
@@ -534,7 +546,7 @@
               total: 0,
               etiqueta: "General",
               link_carpeta: "",
-              modalidad_entrega: "Retiro en Echesortu",
+              modalidad_entrega: "-",
               direccion_envio: "",
               lienzo_ok: false,
               items: [this.crearItemVacio()]
@@ -552,7 +564,7 @@
               total: p.total,
               etiqueta: p.etiqueta,
               link_carpeta: p.link_carpeta || "",
-              modalidad_entrega: p.modalidad_entrega || "Retiro en Echesortu",
+              modalidad_entrega: p.modalidad_entrega || "-",
               direccion_envio: p.direccion_envio || "",
               lienzo_ok: Boolean(p.lienzo_ok),
               items: Array.isArray(p.items) ? p.items.map((it) => ({ ...it })) : []
@@ -570,7 +582,7 @@
                 cantidad: Number(it.cantidad) || 1
               }));
 
-            const modalidad = this.nuevo.modalidad_entrega || 'Retiro en Echesortu';
+            const modalidad = this.nuevo.modalidad_entrega || '-';
             const payload = {
               cliente_id: this.nuevo.cliente_id || null,
               detalle: this.nuevo.detalle,
@@ -638,7 +650,7 @@
           async eliminarItemStock(id) { await supabaseClient.from("inventario").delete().eq("id", id); await this.cargarInventario(); },
           async actualizarEstado(p) { await supabaseClient.from("pedidos").update({ estado: p.estado }).eq("id", p.id); },
           async actualizarEntrega(p) {
-            const modalidad = p.modalidad_entrega || 'Retiro en Echesortu';
+            const modalidad = p.modalidad_entrega || '-';
             const direccion = modalidad === 'Envío' ? (p.direccion_envio || '').trim() || null : null;
             p.direccion_envio = direccion || '';
             await supabaseClient.from("pedidos").update({ modalidad_entrega: modalidad, direccion_envio: direccion }).eq("id", p.id);
@@ -817,6 +829,7 @@
               <option value="Musculosas">Musculosas (S al XXL)</option>
               <option value="Buzo Cuello Redondo">Buzo Cuello Redondo (S al XXL)</option>
               <option value="Buzo Canguro">Buzo Canguro (S al XXL)</option>
+              <option value="Croptops">Croptops (1 al 3)</option>
               <option value="Bolsas Tote Bags">Bolsas Tote Bags (Fuera de indumentaria)</option>
             </select>
           </div>
@@ -1030,7 +1043,7 @@
 
         <!-- FILTROS RÁPIDOS DE ENTREGA -->
         <div class="flex flex-wrap gap-2 mb-5 text-xs">
-          <template x-for="opt in ['Todos', 'Retiro en Echesortu', 'Retiro en Zona Sur', 'Envío']" :key="opt">
+          <template x-for="opt in ['Todos', 'Sin coordinar', 'Retiro en Echesortu', 'Retiro en Zona Sur', 'Envío']" :key="opt">
             <button @click="filtroEntrega = opt"
               :class="filtroEntrega === opt ? 'bg-crisGold text-crisDark font-bold shadow' : 'bg-crisCard text-emerald-200 border border-emerald-900/60 hover:text-white'"
               class="px-3 py-1.5 rounded-xl transition" x-text="opt"></button>
@@ -1048,7 +1061,7 @@
 
                 <!-- Modalidad de entrega + Lienzo OK -->
                 <div class="flex items-center justify-between gap-2 mb-3">
-                  <span class="text-[10px] font-bold px-2.5 py-1 rounded-xl" :class="badgeEntregaClase(p.modalidad_entrega)" x-text="p.modalidad_entrega || 'Retiro en Echesortu'"></span>
+                  <span class="text-[10px] font-bold px-2.5 py-1 rounded-xl" :class="badgeEntregaClase(p.modalidad_entrega)" x-text="p.modalidad_entrega || '-'"></span>
                   <label class="flex items-center gap-1 text-[10px] text-emerald-200 cursor-pointer select-none">
                     <input type="checkbox" x-model="p.lienzo_ok" @change="actualizarLienzoOk(p)" class="accent-crisGold rounded" />
                     <span>Lienzo OK</span>
@@ -1100,6 +1113,7 @@
                 <div class="flex justify-between items-center"><span class="text-emerald-300/60">Total: <strong class="text-white" x-text="'$ ' + Number(p.total).toLocaleString('es-AR')"></strong></span><select x-model="p.estado" @change="actualizarEstado(p)" class="bg-crisDark text-emerald-200 border border-emerald-800 rounded-xl px-2 py-1 text-xs"><option value="Pendiente">Pendiente</option><option value="Diseño">Diseño</option><option value="Produccion">Producción</option><option value="Listo">Listo</option><option value="Entregado">Entregado</option></select></div>
                 <div class="flex items-center justify-between gap-2">
                   <select x-model="p.modalidad_entrega" @change="actualizarEntrega(p)" class="bg-crisDark text-emerald-200 border border-emerald-800 rounded-xl px-2 py-1 text-xs flex-1">
+                    <option value="-">- (Sin coordinar)</option>
                     <option value="Retiro en Echesortu">Retiro en Echesortu</option>
                     <option value="Retiro en Zona Sur">Retiro en Zona Sur</option>
                     <option value="Envío">Envío</option>
@@ -1233,6 +1247,7 @@
             <div class="grid grid-cols-2 gap-2">
               <div><label class="text-emerald-300">Entrega / Retiro</label>
                 <select x-model="nuevo.modalidad_entrega" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white">
+                  <option value="-">- (Sin coordinar)</option>
                   <option value="Retiro en Echesortu">Retiro en Echesortu</option>
                   <option value="Retiro en Zona Sur">Retiro en Zona Sur</option>
                   <option value="Envío">Envío</option>
