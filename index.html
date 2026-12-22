@@ -2,6 +2,10 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
+ <!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cris Estampa - Customizador y Gestor de Taller</title>
     <!-- Tailwind CSS -->
@@ -784,7 +788,17 @@
           async eliminarItemStock(id) { await supabaseClient.from("inventario").delete().eq("id", id); await this.cargarInventario(); },
 
           async actualizarEstado(p) {
-            await supabaseClient.from("pedidos").update({ estado: p.estado }).eq("id", p.id);
+            const { error } = await supabaseClient
+              .from("pedidos")
+              .update({ estado: p.estado })
+              .eq("id", p.id);
+
+            if (error) {
+              console.error("Error al actualizar estado:", error);
+              alert("No se pudo guardar el estado en Supabase: " + error.message);
+              await this.cargarPedidos(); // revierte visualmente al valor real de la base
+              return;
+            }
 
             // Descontar stock solo al pasar a Entregado y si todavía no se descontó
             if (p.estado === "Entregado" && !p.stock_descontado && Array.isArray(p.items) && p.items.length > 0) {
@@ -805,18 +819,27 @@
                 if (invMatch) {
                   const nuevoStock = Math.max(0, Number(invMatch.stock_actual || 0) - cant);
                   invMatch.stock_actual = nuevoStock;
-                  await supabaseClient
+                  const { error: errStock } = await supabaseClient
                     .from("inventario")
                     .update({ stock_actual: nuevoStock })
                     .eq("id", invMatch.id);
-                  descontados.push(`${cant}x ${invMatch.item}`);
+                  if (!errStock) descontados.push(`${cant}x ${invMatch.item}`);
                 } else {
                   sinMatch.push(`${cant}x ${it.prenda} · ${it.color} · T.${it.talle}`);
                 }
               }
 
-              p.stock_descontado = true;
-              await supabaseClient.from("pedidos").update({ stock_descontado: true }).eq("id", p.id);
+              const { error: errFlag } = await supabaseClient
+                .from("pedidos")
+                .update({ stock_descontado: true })
+                .eq("id", p.id);
+
+              if (errFlag) {
+                console.error("Error al marcar stock_descontado:", errFlag);
+                alert("El estado cambió a Entregado, pero falló stock_descontado: " + errFlag.message);
+              } else {
+                p.stock_descontado = true;
+              }
 
               let aviso = descontados.length
                 ? `Stock descontado: ${descontados.join(", ")}.`
