@@ -81,7 +81,16 @@
           abrirModalStock: false,
           modoEdicionStock: false,
           stockIdEditando: null,
-          nuevoItemStock: { item: "", categoria: "Prendas", stock_actual: 0, unidad: "Unidades", stock_minimo: 2 },
+          nuevoItemStock: {
+            item: "",
+            categoria: "Prendas",
+            prenda: "",
+            color: "",
+            talle: "",
+            stock_actual: 0,
+            unidad: "Unidades",
+            stock_minimo: 2
+          },
 
           // Estados del Customizador Público
           tipoPrenda: 'Remeras Adulto',
@@ -329,13 +338,17 @@
 
           async cargarPedidos() {
             try {
-              let { data, error } = await supabaseClient.from("pedidos").select("*, clientes(nombre, telefono, localidad, zona)").order("fecha_creacion", { ascending: false });
+              let { data, error } = await supabaseClient
+                .from("pedidos")
+                .select("*, clientes(nombre, telefono, localidad, zona)")
+                .order("fecha_creacion", { ascending: false });
               if (error) throw error;
               this.pedidos = (data || []).map((p) => ({
                 ...p,
                 modalidad_entrega: p.modalidad_entrega || '-',
                 direccion_envio: p.direccion_envio || '',
                 lienzo_ok: Boolean(p.lienzo_ok),
+                stock_descontado: Boolean(p.stock_descontado),
                 items: Array.isArray(p.items) ? p.items : []
               }));
             } catch (e) { console.error(e); }
@@ -440,6 +453,15 @@
             }
           },
 
+          // Normalización y clave estructurada para cruce exacto con Stock
+          normalizarTexto(txt) {
+            return String(txt || "").trim().toLowerCase().replace(/\s+/g, " ");
+          },
+
+          clavePrendaStock(prenda, color, talle) {
+            return `${this.normalizarTexto(prenda)}||${this.normalizarTexto(color)}||${this.normalizarTexto(talle)}`;
+          },
+
           // Helpers de Renglones de Prendas
           crearItemVacio() {
             return { prenda: 'Remeras Adulto', color: 'Negro', talle: 'L', cantidad: 1 };
@@ -522,11 +544,29 @@
           },
 
           buscarStockParaItem(fila) {
-            const aguja = `${fila.prenda} ${fila.color} ${fila.talle}`.toLowerCase();
+            const claveBuscada = this.clavePrendaStock(fila.prenda, fila.color, fila.talle);
+
+            // 1) Coincidencia exacta por campos estructurados
+            const exacto = this.inventario.find((inv) => {
+              if (!inv.prenda && !inv.color && !inv.talle) return false;
+              return this.clavePrendaStock(inv.prenda, inv.color, inv.talle) === claveBuscada;
+            });
+            if (exacto) return exacto;
+
+            // 2) Fallback por texto solo para ítems viejos sin campos estructurados
             return this.inventario.find((inv) => {
-              const nombre = String(inv.item || '').toLowerCase();
-              return nombre.includes(fila.color.toLowerCase()) && nombre.includes(fila.talle.toLowerCase()) &&
-                (nombre.includes('remera') || nombre.includes('buzo') || nombre.includes('musculosa') || nombre.includes('crop') || nombre.includes('tote') || aguja.includes('prenda'));
+              if (inv.prenda || inv.color || inv.talle) return false;
+              const nombre = this.normalizarTexto(inv.item);
+              return (
+                nombre.includes(this.normalizarTexto(fila.color)) &&
+                nombre.includes(this.normalizarTexto(fila.talle)) &&
+                (nombre.includes(this.normalizarTexto(fila.prenda)) ||
+                  nombre.includes("remera") ||
+                  nombre.includes("buzo") ||
+                  nombre.includes("musculosa") ||
+                  nombre.includes("crop") ||
+                  nombre.includes("tote"))
+              );
             });
           },
 
@@ -647,6 +687,7 @@
               await supabaseClient.from("pedidos").update(payload).eq("id", this.pedidoIdEditando);
             } else {
               payload.estado = 'Pendiente';
+              payload.stock_descontado = false;
               await supabaseClient.from("pedidos").insert([payload]);
             }
             this.abrirModalPedido = false;
@@ -677,10 +718,55 @@
           },
           async eliminarGasto(id) { await supabaseClient.from("gastos").delete().eq("id", id); await this.cargarGastos(); },
 
-          abrirCrearStock() { this.modoEdicionStock = false; this.nuevoItemStock = { item: "", categoria: "Prendas", stock_actual: 0, unidad: "Unidades", stock_minimo: 2 }; this.abrirModalStock = true; },
-          prepararEdicionStock(i) { this.modoEdicionStock = true; this.stockIdEditando = i.id; this.nuevoItemStock = { ...i }; this.abrirModalStock = true; },
+          abrirCrearStock() {
+            this.modoEdicionStock = false;
+            const primeraPrenda = this.productos.length ? this.productos[0].nombre : "";
+            this.nuevoItemStock = {
+              item: "",
+              categoria: "Prendas",
+              prenda: primeraPrenda,
+              color: "",
+              talle: "",
+              stock_actual: 0,
+              unidad: "Unidades",
+              stock_minimo: 2
+            };
+            this.abrirModalStock = true;
+          },
+
+          prepararEdicionStock(i) {
+            this.modoEdicionStock = true;
+            this.stockIdEditando = i.id;
+            this.nuevoItemStock = {
+              ...i,
+              prenda: i.prenda || (this.productos.length ? this.productos[0].nombre : ""),
+              color: i.color || "",
+              talle: i.talle || ""
+            };
+            this.abrirModalStock = true;
+          },
+
           async guardarStockItem() {
-            let payload = { item: this.nuevoItemStock.item, categoria: this.nuevoItemStock.categoria, stock_actual: Number(this.nuevoItemStock.stock_actual) || 0, unidad: this.nuevoItemStock.unidad, stock_minimo: Number(this.nuevoItemStock.stock_minimo) || 2 };
+            const esPrenda = this.nuevoItemStock.categoria === "Prendas";
+            const prenda = esPrenda ? String(this.nuevoItemStock.prenda || "").trim() : "";
+            const color = esPrenda ? String(this.nuevoItemStock.color || "").trim() : "";
+            const talle = esPrenda ? String(this.nuevoItemStock.talle || "").trim() : "";
+
+            const nombreAuto = esPrenda
+              ? [prenda, color, talle ? `T. ${talle}` : ""].filter(Boolean).join(" · ")
+              : String(this.nuevoItemStock.item || "").trim();
+
+            const payload = {
+              item: nombreAuto || "Item sin nombre",
+              categoria: this.nuevoItemStock.categoria,
+              prenda: prenda || null,
+              color: color || null,
+              talle: talle || null,
+              stock_actual: Number(this.nuevoItemStock.stock_actual) || 0,
+              unidad: this.nuevoItemStock.unidad || "Unidades",
+              stock_minimo: Number(this.nuevoItemStock.stock_minimo) || 2
+            };
+
             if (this.modoEdicionStock) {
               await supabaseClient.from("inventario").update(payload).eq("id", this.stockIdEditando);
             } else {
@@ -689,13 +775,60 @@
             this.abrirModalStock = false;
             await this.cargarInventario();
           },
+
           async ajustarStockRapido(i, delta) {
             let nv = Math.max(0, Number(i.stock_actual) + delta);
             i.stock_actual = nv;
             await supabaseClient.from("inventario").update({ stock_actual: nv }).eq("id", i.id);
           },
           async eliminarItemStock(id) { await supabaseClient.from("inventario").delete().eq("id", id); await this.cargarInventario(); },
-          async actualizarEstado(p) { await supabaseClient.from("pedidos").update({ estado: p.estado }).eq("id", p.id); },
+
+          async actualizarEstado(p) {
+            await supabaseClient.from("pedidos").update({ estado: p.estado }).eq("id", p.id);
+
+            // Descontar stock solo al pasar a Entregado y si todavía no se descontó
+            if (p.estado === "Entregado" && !p.stock_descontado && Array.isArray(p.items) && p.items.length > 0) {
+              const descontados = [];
+              const sinMatch = [];
+
+              for (const it of p.items) {
+                const cant = Number(it.cantidad) || 0;
+                if (cant <= 0) continue;
+
+                const invMatch = this.inventario.find(
+                  (inv) =>
+                    (inv.prenda || inv.color || inv.talle) &&
+                    this.clavePrendaStock(inv.prenda, inv.color, inv.talle) ===
+                      this.clavePrendaStock(it.prenda, it.color, it.talle)
+                );
+
+                if (invMatch) {
+                  const nuevoStock = Math.max(0, Number(invMatch.stock_actual || 0) - cant);
+                  invMatch.stock_actual = nuevoStock;
+                  await supabaseClient
+                    .from("inventario")
+                    .update({ stock_actual: nuevoStock })
+                    .eq("id", invMatch.id);
+                  descontados.push(`${cant}x ${invMatch.item}`);
+                } else {
+                  sinMatch.push(`${cant}x ${it.prenda} · ${it.color} · T.${it.talle}`);
+                }
+              }
+
+              p.stock_descontado = true;
+              await supabaseClient.from("pedidos").update({ stock_descontado: true }).eq("id", p.id);
+
+              let aviso = descontados.length
+                ? `Stock descontado: ${descontados.join(", ")}.`
+                : "Pedido entregado (no se encontraron prendas coincidentes en Stock).";
+              if (sinMatch.length) {
+                aviso += ` Sin match en stock: ${sinMatch.join(", ")}.`;
+              }
+              this.mensaje = aviso;
+              setTimeout(() => (this.mensaje = ""), 5000);
+            }
+          },
+
           async actualizarEntrega(p) {
             const modalidad = p.modalidad_entrega || '-';
             const direccion = modalidad === 'Envío' ? (p.direccion_envio || '').trim() || null : null;
@@ -1221,6 +1354,9 @@
 
               <div class="pt-3 border-t border-emerald-900/40 flex flex-col gap-2 text-xs">
                 <div class="flex justify-between items-center"><span class="text-emerald-300/60">Total: <strong class="text-white" x-text="'$ ' + Number(p.total).toLocaleString('es-AR')"></strong></span><select x-model="p.estado" @change="actualizarEstado(p)" class="bg-crisDark text-emerald-200 border border-emerald-800 rounded-xl px-2 py-1 text-xs"><option value="Pendiente">Pendiente</option><option value="Diseño">Diseño</option><option value="Produccion">Producción</option><option value="Listo">Listo</option><option value="Entregado">Entregado</option></select></div>
+                <template x-if="p.stock_descontado">
+                  <span class="text-[10px] text-emerald-300/80 font-semibold text-right">✓ Stock descontado</span>
+                </template>
                 <div class="flex items-center justify-between gap-2">
                   <select x-model="p.modalidad_entrega" @change="actualizarEntrega(p)" class="bg-crisDark text-emerald-200 border border-emerald-800 rounded-xl px-2 py-1 text-xs flex-1">
                     <option value="-">- (Sin coordinar)</option>
@@ -1291,7 +1427,10 @@
             <div class="bg-crisCard border border-emerald-900/40 rounded-3xl p-5 shadow flex flex-col justify-between">
               <div>
                 <div class="flex justify-between items-start mb-2"><span class="text-[10px] bg-crisDark text-crisGold px-2.5 py-1 rounded-xl border border-emerald-800" x-text="i.categoria"></span><span class="text-[10px] px-2 py-0.5 rounded-full font-bold" :class="Number(i.stock_actual) <= Number(i.stock_minimo) ? 'bg-red-950 text-red-300' : 'bg-emerald-950 text-emerald-300'" x-text="Number(i.stock_actual) <= Number(i.stock_minimo) ? '⚠️ Reponer' : '✓ OK'"></span></div>
-                <h3 class="font-bold text-white text-base mb-3" x-text="i.item"></h3>
+                <h3 class="font-bold text-white text-base mb-1" x-text="i.item"></h3>
+                <template x-if="i.prenda || i.color || i.talle">
+                  <p class="text-[11px] text-emerald-300/70 mb-3" x-text="[i.prenda, i.color, i.talle ? 'Talle ' + i.talle : ''].filter(Boolean).join(' · ')"></p>
+                </template>
                 <div class="bg-crisDark/60 border border-emerald-900/50 rounded-2xl p-3 flex justify-between items-center mb-4">
                   <div><p class="text-[10px] text-emerald-300/60 font-semibold">DISPONIBLE</p><p class="text-xl font-black text-white"><span x-text="i.stock_actual"></span> <span class="text-xs text-emerald-300/70" x-text="i.unidad"></span></p></div>
                   <div class="flex items-center gap-1.5"><button @click="ajustarStockRapido(i, -1)" class="bg-emerald-950 text-emerald-300 w-8 h-8 rounded-xl border border-emerald-800 font-bold">-</button><button @click="ajustarStockRapido(i, 1)" class="bg-emerald-950 text-emerald-300 w-8 h-8 rounded-xl border border-emerald-800 font-bold">+</button></div>
@@ -1426,7 +1565,6 @@
         <div class="bg-crisCard border border-emerald-900 rounded-3xl p-6 w-full max-w-md shadow-2xl" @click.away="abrirModalStock = false">
           <h3 class="text-lg font-bold text-white mb-4" x-text="modoEdicionStock ? 'Editar Item de Stock' : 'Nuevo Item de Stock'"></h3>
           <form @submit.prevent="guardarStockItem()" class="space-y-3 text-xs">
-            <div><label class="text-emerald-300">Nombre del Item</label><input type="text" x-model="nuevoItemStock.item" required class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div>
             <div>
               <label class="text-emerald-300">Categoría</label>
               <select x-model="nuevoItemStock.categoria" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white">
@@ -1435,6 +1573,40 @@
                 <option value="Packaging">Packaging</option>
               </select>
             </div>
+
+            <!-- Campos estructurados si es Prendas (toma base de la calculadora) -->
+            <template x-if="nuevoItemStock.categoria === 'Prendas'">
+              <div class="space-y-2 bg-crisDark/50 border border-emerald-900/60 p-3 rounded-2xl">
+                <div>
+                  <label class="text-emerald-300">Prenda (desde Calculadora de Precios)</label>
+                  <select x-model="nuevoItemStock.prenda" required class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white">
+                    <option value="">Seleccionar prenda...</option>
+                    <template x-for="prod in productos" :key="prod.id">
+                      <option :value="prod.nombre" x-text="prod.nombre"></option>
+                    </template>
+                  </select>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="text-emerald-300">Color</label>
+                    <input type="text" x-model="nuevoItemStock.color" required placeholder="Ej: Negro" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" />
+                  </div>
+                  <div>
+                    <label class="text-emerald-300">Talle</label>
+                    <input type="text" x-model="nuevoItemStock.talle" required placeholder="Ej: L" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" />
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <!-- Campo libre si es DTF / Tintas o Packaging -->
+            <template x-if="nuevoItemStock.categoria !== 'Prendas'">
+              <div>
+                <label class="text-emerald-300">Nombre del Item</label>
+                <input type="text" x-model="nuevoItemStock.item" required placeholder="Ej: Bolsas e-commerce 30x40" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" />
+              </div>
+            </template>
+
             <div class="grid grid-cols-2 gap-2">
               <div><label class="text-emerald-300">Stock Actual</label><input type="number" x-model.number="nuevoItemStock.stock_actual" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div>
               <div><label class="text-emerald-300">Unidad</label><input type="text" x-model="nuevoItemStock.unidad" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div>
