@@ -587,21 +587,28 @@
           },
           async eliminarItemStock(id) { await supabaseClient.from("inventario").delete().eq("id", id); await this.cargarInventario(); },
 
-          async actualizarEstado(p) {
+          async actualizarEstado(p, estadoNuevo = null) {
             if (!p || !p.id) return;
             if (this._actualizandoEstadoId === p.id) return;
             this._actualizandoEstadoId = p.id;
+            const valorDestino = estadoNuevo ?? p.estado;
+
             try {
-              const estadoNuevo = p.estado;
               const { data, error } = await supabaseClient
                 .from("pedidos")
-                .update({ estado: estadoNuevo })
+                .update({ estado: valorDestino })
                 .eq("id", p.id)
                 .select("id, estado");
 
-              if (error || !data || data.length === 0) {
-                console.error("Error/0 filas en actualizarEstado:", error || data);
-                alert(error ? "Error Supabase: " + error.message : "0 filas actualizadas (revisá RLS).");
+              if (error) {
+                console.error("Error PATCH pedidos:", error);
+                alert(`Error Supabase (${error.code || ""}): ${error.message}`);
+                await this.cargarPedidos();
+                return;
+              }
+              if (!data || data.length === 0) {
+                console.warn("0 filas actualizadas en pedidos:", p.id, valorDestino);
+                alert("0 filas actualizadas al pasar a Entregado (revisá la sesión o policy UPDATE).");
                 await this.cargarPedidos();
                 return;
               }
@@ -902,7 +909,19 @@
               </div>
 
               <div class="pt-3 border-t border-emerald-900/40 flex flex-col gap-2 text-xs">
-                <div class="flex justify-between items-center"><span class="text-emerald-300/60">Total: <strong class="text-white" x-text="'$ ' + Number(p.total).toLocaleString('es-AR')"></strong></span><select x-model="p.estado" @change="actualizarEstado(p)" class="bg-crisDark text-emerald-200 border border-emerald-800 rounded-xl px-2 py-1 text-xs"><option value="Pendiente">Pendiente</option><option value="Diseño">Diseño</option><option value="Produccion">Producción</option><option value="Listo">Listo</option><option value="Entregado">Entregado</option></select></div>
+                <div class="flex justify-between items-center">
+                  <span class="text-emerald-300/60">Total: <strong class="text-white" x-text="'$ ' + Number(p.total).toLocaleString('es-AR')"></strong></span>
+                  <select
+                    :value="p.estado"
+                    @change="actualizarEstado(p, $event.target.value)"
+                    class="bg-crisDark text-emerald-200 border border-emerald-800 rounded-xl px-2 py-1 text-xs">
+                    <option value="Pendiente">Pendiente</option>
+                    <option value="Diseño">Diseño</option>
+                    <option value="Produccion">Producción</option>
+                    <option value="Listo">Listo</option>
+                    <option value="Entregado">Entregado</option>
+                  </select>
+                </div>
                 <div class="flex items-center justify-between gap-2">
                   <select x-model="p.modalidad_entrega" @change="actualizarEntrega(p)" class="bg-crisDark text-emerald-200 border border-emerald-800 rounded-xl px-2 py-1 text-xs flex-1">
                     <option value="-">- (Sin coordinar)</option>
