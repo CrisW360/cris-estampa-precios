@@ -101,6 +101,31 @@
             return String(nombre || "").trim().toLowerCase();
           },
 
+          rankCatalogoPrenda(nombre) {
+            const lim = String(nombre || "").trim().toLowerCase();
+            if (lim.includes("caja")) return 0;
+
+            const ordenDeseado = [
+              "remera adulto",
+              "croptops",
+              "remera niño",
+              "musculosas",
+              "buzo canguro",
+              "buzo cuello redondo",
+            ];
+            const normalizarClave = (txt) =>
+              String(txt || "")
+                .trim()
+                .toLowerCase()
+                .replace(/s\b/g, "");
+
+            const idxExacto = ordenDeseado.findIndex((o) => lim.includes(o));
+            if (idxExacto !== -1) return idxExacto + 1;
+            const base = normalizarClave(nombre);
+            const idxBase = ordenDeseado.findIndex((o) => base.includes(normalizarClave(o)));
+            return idxBase !== -1 ? idxBase + 1 : ordenDeseado.length + 1;
+          },
+
           tiposPrendaCatalogo() {
             const base = [
               'Remeras Adulto',
@@ -263,33 +288,12 @@
               const { data, error } = await supabaseClient.from("productos").select("*");
               if (error) throw error;
 
-              const ordenDeseado = [
-                "remera adulto",
-                "croptops",
-                "remera niño",
-                "musculosas",
-                "buzo canguro",
-                "buzo cuello redondo",
-              ];
-
-              const normalizarClave = (nombre) =>
-                String(nombre || "")
-                  .trim()
-                  .toLowerCase()
-                  .replace(/s\b/g, "");
-
-              const rankProducto = (nombre) => {
-                const lim = String(nombre || "").trim().toLowerCase();
-                const idxExacto = ordenDeseado.findIndex((o) => lim.includes(o));
-                if (idxExacto !== -1) return idxExacto;
-                const base = normalizarClave(nombre);
-                const idxBase = ordenDeseado.findIndex((o) => base.includes(normalizarClave(o)));
-                return idxBase !== -1 ? idxBase : ordenDeseado.length;
-              };
-
-              const ordenados = [...(data || [])].sort(
-                (a, b) => rankProducto(a.nombre) - rankProducto(b.nombre)
-              );
+              const ordenados = [...(data || [])].sort((a, b) => {
+                const rankA = this.rankCatalogoPrenda(a.nombre);
+                const rankB = this.rankCatalogoPrenda(b.nombre);
+                if (rankA !== rankB) return rankA - rankB;
+                return String(a.nombre || "").localeCompare(String(b.nombre || ""), "es");
+              });
 
               this.productos = ordenados.map((p) => ({
                 id: p.id,
@@ -340,9 +344,17 @@
 
           async cargarInventario() {
             try {
-              const { data, error } = await supabaseClient.from("inventario").select("*").order("item");
+              const { data, error } = await supabaseClient.from("inventario").select("*");
               if (error) throw error;
-              this.inventario = (data || []).map((i) => ({
+
+              const ordenados = [...(data || [])].sort((a, b) => {
+                const rankA = this.rankCatalogoPrenda(a.item);
+                const rankB = this.rankCatalogoPrenda(b.item);
+                if (rankA !== rankB) return rankA - rankB;
+                return String(a.item || "").localeCompare(String(b.item || ""), "es");
+              });
+
+              this.inventario = ordenados.map((i) => ({
                 ...i,
                 detalle_stock: Array.isArray(i.detalle_stock) ? i.detalle_stock : []
               }));
@@ -1358,16 +1370,36 @@
 
                 <template x-if="i.categoria === 'Prendas'">
                   <div class="bg-crisDark/60 border border-emerald-900/50 rounded-2xl p-3 mb-4 space-y-2.5">
-                    <div class="flex justify-between items-center">
+                    <div class="flex justify-between items-center gap-2">
                       <div>
                         <p class="text-[10px] text-emerald-300/60 font-semibold">TOTAL PRENDAS</p>
-                        <p class="text-xl font-black text-white"><span x-text="i.stock_actual"></span> <span class="text-xs text-emerald-300/70" x-text="i.unidad"></span></p>
+                        <p class="text-xl font-black text-white">
+                          <span x-text="i.stock_actual"></span>
+                          <span class="text-xs text-emerald-300/70" x-text="i.unidad"></span>
+                        </p>
                       </div>
-                      <button type="button" @click="abrirDetalleStock(i)" class="bg-crisGold hover:bg-[#c29263] text-crisDark px-3 py-1.5 rounded-xl text-xs font-bold transition shadow">
-                        Talles / Colores
+                      <button
+                        type="button"
+                        @click="abrirDetalleStock(i)"
+                        class="bg-crisGold hover:bg-[#c29263] text-crisDark px-3 py-1.5 rounded-xl text-xs font-bold transition shadow">
+                        + / Editar talles
                       </button>
                     </div>
-                    <p class="text-[11px] text-emerald-200/75" x-text="(i.detalle_stock?.length || 0) > 0 ? (i.detalle_stock.length + ' combinaciones color + talle cargadas') : 'Sin desglose cargado todavía'"></p>
+
+                    <template x-if="Array.isArray(i.detalle_stock) && i.detalle_stock.length > 0">
+                      <div class="border-t border-emerald-900/50 pt-2 space-y-1 text-xs max-h-36 overflow-y-auto pr-1">
+                        <template x-for="(r, idx) in i.detalle_stock" :key="idx">
+                          <div class="flex justify-between items-center text-emerald-100 bg-crisCard/50 px-2 py-1 rounded-lg">
+                            <span class="truncate" x-text="r.color + ' · T.' + r.talle"></span>
+                            <strong class="text-crisGold ml-2" x-text="r.cantidad + 'x'"></strong>
+                          </div>
+                        </template>
+                      </div>
+                    </template>
+
+                    <template x-if="!Array.isArray(i.detalle_stock) || i.detalle_stock.length === 0">
+                      <p class="text-[11px] text-emerald-300/60">Sin renglones cargados. Tocá <strong>+ / Editar talles</strong>.</p>
+                    </template>
                   </div>
                 </template>
 
