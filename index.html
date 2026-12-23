@@ -247,7 +247,36 @@
             try {
               const { data, error } = await supabaseClient.from("productos").select("*");
               if (error) throw error;
-              this.productos = (data || []).map((p) => ({
+
+              const ordenDeseado = [
+                "remera adulto",
+                "croptops",
+                "remera niño",
+                "musculosas",
+                "buzo canguro",
+                "buzo cuello redondo",
+              ];
+
+              const normalizarClave = (nombre) =>
+                String(nombre || "")
+                  .trim()
+                  .toLowerCase()
+                  .replace(/s\b/g, "");
+
+              const rankProducto = (nombre) => {
+                const lim = String(nombre || "").trim().toLowerCase();
+                const idxExacto = ordenDeseado.findIndex((o) => lim.includes(o));
+                if (idxExacto !== -1) return idxExacto;
+                const base = normalizarClave(nombre);
+                const idxBase = ordenDeseado.findIndex((o) => base.includes(normalizarClave(o)));
+                return idxBase !== -1 ? idxBase : ordenDeseado.length;
+              };
+
+              const ordenados = [...(data || [])].sort(
+                (a, b) => rankProducto(a.nombre) - rankProducto(b.nombre)
+              );
+
+              this.productos = ordenados.map((p) => ({
                 id: p.id,
                 nombre: String(p.nombre || "").trim(),
                 costoPrenda: p.costo_prenda,
