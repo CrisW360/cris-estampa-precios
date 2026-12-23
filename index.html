@@ -412,13 +412,15 @@
             return p.items.reduce((sum, it) => sum + (Number(it.cantidad) || 0), 0);
           },
 
-          // Totalizador de Prendas (solo activos no entregados)
+          // Totalizador de Prendas (solo Pendiente y Diseño = pendientes de compra)
           get totalizadorPrendas() {
-            const pedidosActivos = this.pedidos.filter((p) => p.estado !== 'Entregado');
+            const pedidosPorComprar = this.pedidos.filter((p) =>
+              ['Pendiente', 'Diseño'].includes(p.estado)
+            );
             const mapa = new Map();
             let totalUnidades = 0;
 
-            for (const p of pedidosActivos) {
+            for (const p of pedidosPorComprar) {
               if (!Array.isArray(p.items)) continue;
               for (const it of p.items) {
                 const cant = Number(it.cantidad) || 0;
@@ -437,14 +439,14 @@
             const filas = Array.from(mapa.values())
               .sort((a, b) => a.prenda.localeCompare(b.prenda) || a.color.localeCompare(b.color) || a.talle.localeCompare(b.talle));
 
-            return { filas, totalUnidades, cantidadPedidos: pedidosActivos.length };
+            return { filas, totalUnidades, cantidadPedidos: pedidosPorComprar.length };
           },
 
           async copiarListaPrendas() {
             const t = this.totalizadorPrendas;
             if (!t.filas.length) return;
             const lineas = [
-              `👕 Prendas activas — ${t.totalUnidades} un. en ${t.cantidadPedidos} pedidos:`,
+              `👕 Prendas por comprar — ${t.totalUnidades} un. en ${t.cantidadPedidos} pedidos:`,
               ...t.filas.map((f) => `• ${f.cantidad}x ${f.prenda} · ${f.color} · Talle ${f.talle}`)
             ];
             try {
@@ -608,7 +610,7 @@
               }
               if (!data || data.length === 0) {
                 console.warn("0 filas actualizadas en pedidos:", p.id, valorDestino);
-                alert("0 filas actualizadas al pasar a Entregado (revisá la sesión o policy UPDATE).");
+                alert("0 filas actualizadas al cambiar estado (revisá la sesión o policy UPDATE).");
                 await this.cargarPedidos();
                 return;
               }
@@ -765,18 +767,18 @@
           </div>
         </div>
 
-        <!-- TOTALIZADOR DE PRENDAS ACTIVAS (SIN DTF) -->
+        <!-- TOTALIZADOR DE PRENDAS POR COMPRAR (Pendiente y Diseño) -->
         <div x-show="mostrarTotalizador" class="bg-crisCard border border-emerald-800/60 rounded-3xl p-5 shadow-2xl mb-6 space-y-4">
           <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-emerald-900/50 pb-3">
             <div>
-              <h3 class="text-sm font-black text-white uppercase tracking-wide">Totalizador de Prendas (Activos)</h3>
-              <p class="text-xs text-emerald-300/70" x-text="totalizadorPrendas.totalUnidades + ' prendas en ' + totalizadorPrendas.cantidadPedidos + ' pedidos'"></p>
+              <h3 class="text-sm font-black text-white uppercase tracking-wide">Totalizador de Prendas (Por comprar)</h3>
+              <p class="text-xs text-emerald-300/70" x-text="totalizadorPrendas.totalUnidades + ' prendas en ' + totalizadorPrendas.cantidadPedidos + ' pedidos (Pendiente / Diseño)'"></p>
             </div>
             <button @click="copiarListaPrendas()" class="bg-emerald-900 hover:bg-emerald-800 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition">Copiar Lista</button>
           </div>
 
           <template x-if="totalizadorPrendas.filas.length === 0">
-            <p class="text-xs text-emerald-300/60 py-2">No hay renglones cargados en pedidos activos. Usá "+ Agregar renglón" al crear o editar un pedido.</p>
+            <p class="text-xs text-emerald-300/60 py-2">No hay prendas pendientes de compra en Pendiente o Diseño.</p>
           </template>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -855,7 +857,7 @@
               <div>
                 <div class="flex justify-between items-center mb-2 gap-2">
                   <span class="text-[10px] uppercase font-black bg-crisDark text-crisGold px-2.5 py-1 rounded-xl border border-emerald-800" x-text="p.etiqueta || 'General'"></span>
-                  <span class="text-[10px] uppercase font-bold px-2.5 py-1 rounded-full" :class="{'bg-yellow-900/50 text-yellow-300': p.estado === 'Pendiente', 'bg-blue-900/50 text-blue-300': p.estado === 'Diseño', 'bg-purple-900/50 text-purple-300': p.estado === 'Produccion', 'bg-emerald-900/50 text-emerald-300': p.estado === 'Listo', 'bg-gray-800 text-gray-400': p.estado === 'Entregado'}" x-text="p.estado"></span>
+                  <span class="text-[10px] uppercase font-bold px-2.5 py-1 rounded-full" :class="{'bg-yellow-900/50 text-yellow-300': p.estado === 'Pendiente', 'bg-blue-900/50 text-blue-300': p.estado === 'Diseño', 'bg-teal-900/50 text-teal-300': p.estado === 'Preparado', 'bg-purple-900/50 text-purple-300': p.estado === 'Produccion', 'bg-emerald-900/50 text-emerald-300': p.estado === 'Listo', 'bg-gray-800 text-gray-400': p.estado === 'Entregado'}" x-text="p.estado"></span>
                 </div>
 
                 <!-- Modalidad de entrega + Lienzo OK -->
@@ -917,6 +919,7 @@
                     class="bg-crisDark text-emerald-200 border border-emerald-800 rounded-xl px-2 py-1 text-xs">
                     <option value="Pendiente">Pendiente</option>
                     <option value="Diseño">Diseño</option>
+                    <option value="Preparado">Preparado</option>
                     <option value="Produccion">Producción</option>
                     <option value="Listo">Listo</option>
                     <option value="Entregado">Entregado</option>
