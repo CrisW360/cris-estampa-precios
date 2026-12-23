@@ -89,7 +89,13 @@
           abrirModalStock: false,
           modoEdicionStock: false,
           stockIdEditando: null,
-          nuevoItemStock: { item: "", categoria: "Prendas", stock_actual: 0, unidad: "Unidades", stock_minimo: 2 },
+          nuevoItemStock: { item: "", categoria: "Prendas", stock_actual: 0, unidad: "Unidades", stock_minimo: 2, detalle_stock: [] },
+
+          // Modal de desglose Color + Talle por prenda
+          abrirModalDetalleStock: false,
+          itemDetalleStock: null,
+          renglonesDetalleStock: [],
+          guardandoDetalleStock: false,
 
           normalizarNombrePrenda(nombre) {
             return String(nombre || "").trim().toLowerCase();
@@ -336,7 +342,10 @@
             try {
               const { data, error } = await supabaseClient.from("inventario").select("*").order("item");
               if (error) throw error;
-              this.inventario = data || [];
+              this.inventario = (data || []).map((i) => ({
+                ...i,
+                detalle_stock: Array.isArray(i.detalle_stock) ? i.detalle_stock : []
+              }));
             } catch (e) { console.error(e); }
           },
 
@@ -774,15 +783,35 @@
           },
           async eliminarGasto(id) { await supabaseClient.from("gastos").delete().eq("id", id); await this.cargarGastos(); },
 
-          abrirCrearStock() { this.modoEdicionStock = false; this.nuevoItemStock = { item: "", categoria: "Prendas", stock_actual: 0, unidad: "Unidades", stock_minimo: 2 }; this.abrirModalStock = true; },
-          prepararEdicionStock(i) { this.modoEdicionStock = true; this.stockIdEditando = i.id; this.nuevoItemStock = { ...i }; this.abrirModalStock = true; },
+          // Stock e Inventario + Desglose Color + Talle
+          abrirCrearStock() {
+            this.modoEdicionStock = false;
+            this.stockIdEditando = null;
+            this.nuevoItemStock = { item: "", categoria: "Prendas", stock_actual: 0, unidad: "Unidades", stock_minimo: 2, detalle_stock: [] };
+            this.abrirModalStock = true;
+          },
+          prepararEdicionStock(i) {
+            this.modoEdicionStock = true;
+            this.stockIdEditando = i.id;
+            this.nuevoItemStock = {
+              ...i,
+              detalle_stock: Array.isArray(i.detalle_stock) ? i.detalle_stock.map((d) => ({ ...d })) : []
+            };
+            this.abrirModalStock = true;
+          },
           async guardarStockItem() {
+            const detalle = Array.isArray(this.nuevoItemStock.detalle_stock) ? this.nuevoItemStock.detalle_stock : [];
+            const totalCalculado = this.nuevoItemStock.categoria === 'Prendas' && detalle.length > 0
+              ? detalle.reduce((s, d) => s + (Number(d.cantidad) || 0), 0)
+              : (Number(this.nuevoItemStock.stock_actual) || 0);
+
             const payload = {
               item: this.nuevoItemStock.item,
               categoria: this.nuevoItemStock.categoria,
-              stock_actual: Number(this.nuevoItemStock.stock_actual) || 0,
+              stock_actual: totalCalculado,
               unidad: this.nuevoItemStock.unidad,
-              stock_minimo: Number(this.nuevoItemStock.stock_minimo) || 2
+              stock_minimo: Number(this.nuevoItemStock.stock_minimo) || 2,
+              detalle_stock: detalle
             };
             if (this.modoEdicionStock) {
               await supabaseClient.from("inventario").update(payload).eq("id", this.stockIdEditando);
@@ -798,6 +827,90 @@
             await supabaseClient.from("inventario").update({ stock_actual: nv }).eq("id", i.id);
           },
           async eliminarItemStock(id) { await supabaseClient.from("inventario").delete().eq("id", id); await this.cargarInventario(); },
+
+          crearRenglonStockVacio(nombrePrenda = 'Remeras Adulto') {
+            const cols = this.coloresPorPrenda(nombrePrenda);
+            const talles = this.tallesDisponibles(nombrePrenda);
+            return {
+              color: cols[0]?.nombre || 'Negro',
+              talle: talles[0] || 'L',
+              cantidad: 1
+            };
+          },
+
+          abrirDetalleStock(item) {
+            this.itemDetalleStock = item;
+            const actuales = Array.isArray(item.detalle_stock) ? item.detalle_stock : [];
+            this.renglonesDetalleStock = actuales.length > 0
+              ? actuales.map((r) => ({
+                  color: r.color || 'Negro',
+                  talle: r.talle || 'L',
+                  cantidad: Number(r.cantidad) || 0
+                }))
+              : [this.crearRenglonStockVacio(item.item)];
+            this.abrirModalDetalleStock = true;
+          },
+
+          agregarRenglonDetalleStock() {
+            const nombre = this.itemDetalleStock?.item || 'Remeras Adulto';
+            this.renglonesDetalleStock.push(this.crearRenglonStockVacio(nombre));
+          },
+
+          quitarRenglonDetalleStock(idx) {
+            this.renglonesDetalleStock.splice(idx, 1);
+          },
+
+          ajustarRenglonDetalleStock(idx, delta) {
+            const r = this.renglonesDetalleStock[idx];
+            if (!r) return;
+            r.cantidad = Math.max(0, (Number(r.cantidad) || 0) + delta);
+          },
+
+          get totalDetalleStockModal() {
+            return (this.renglonesDetalleStock || []).reduce((s, r) => s + (Number(r.cantidad) || 0), 0);
+          },
+
+          async guardarDetalleStock() {
+            if (!this.itemDetalleStock?.id || this.guardandoDetalleStock) return;
+            this.guardandoDetalleStock = true;
+
+            try {
+              const mapa = new Map();
+              for (const r of this.renglonesDetalleStock || []) {
+                const cant = Number(r.cantidad) || 0;
+                if (cant <= 0) continue;
+                const color = String(r.color || 'Negro').trim();
+                const talle = String(r.talle || 'L').trim();
+                const key = `${color.toLowerCase()}||${talle.toLowerCase()}`;
+                const prev = mapa.get(key) || { color, talle, cantidad: 0 };
+                prev.cantidad += cant;
+                mapa.set(key, prev);
+              }
+
+              const limpios = Array.from(mapa.values());
+              const totalUnidades = limpios.reduce((s, r) => s + r.cantidad, 0);
+
+              const { data, error } = await supabaseClient
+                .from("inventario")
+                .update({ detalle_stock: limpios, stock_actual: totalUnidades })
+                .eq("id", this.itemDetalleStock.id)
+                .select("id, stock_actual, detalle_stock")
+                .single();
+
+              if (error) throw error;
+
+              this.itemDetalleStock.stock_actual = Number(data.stock_actual);
+              this.itemDetalleStock.detalle_stock = Array.isArray(data.detalle_stock) ? data.detalle_stock : limpios;
+              this.abrirModalDetalleStock = false;
+              this.mensaje = `Stock actualizado para ${this.itemDetalleStock.item} (${totalUnidades} un.).`;
+              setTimeout(() => (this.mensaje = ""), 3000);
+            } catch (e) {
+              console.error("Error guardando desglose de stock:", e);
+              alert("No se pudo guardar el desglose de talles y colores.");
+            } finally {
+              this.guardandoDetalleStock = false;
+            }
+          },
 
           async actualizarEstado(p, estadoNuevo = null) {
             if (!p || !p.id) return;
@@ -1237,12 +1350,33 @@
           <template x-for="i in inventario" :key="i.id">
             <div class="bg-crisCard border border-emerald-900/40 rounded-3xl p-5 shadow flex flex-col justify-between">
               <div>
-                <div class="flex justify-between items-start mb-2"><span class="text-[10px] bg-crisDark text-crisGold px-2.5 py-1 rounded-xl border border-emerald-800" x-text="i.categoria"></span><span class="text-[10px] px-2 py-0.5 rounded-full font-bold" :class="Number(i.stock_actual) <= Number(i.stock_minimo) ? 'bg-red-950 text-red-300' : 'bg-emerald-950 text-emerald-300'" x-text="Number(i.stock_actual) <= Number(i.stock_minimo) ? '⚠️ Reponer' : '✓ OK'"></span></div>
-                <h3 class="font-bold text-white text-base mb-3" x-text="i.item"></h3>
-                <div class="bg-crisDark/60 border border-emerald-900/50 rounded-2xl p-3 flex justify-between items-center mb-4">
-                  <div><p class="text-[10px] text-emerald-300/60 font-semibold">DISPONIBLE</p><p class="text-xl font-black text-white"><span x-text="i.stock_actual"></span> <span class="text-xs text-emerald-300/70" x-text="i.unidad"></span></p></div>
-                  <div class="flex items-center gap-1.5"><button @click="ajustarStockRapido(i, -1)" class="bg-emerald-950 text-emerald-300 w-8 h-8 rounded-xl border border-emerald-800 font-bold">-</button><button @click="ajustarStockRapido(i, 1)" class="bg-emerald-950 text-emerald-300 w-8 h-8 rounded-xl border border-emerald-800 font-bold">+</button></div>
+                <div class="flex justify-between items-start mb-2">
+                  <span class="text-[10px] bg-crisDark text-crisGold px-2.5 py-1 rounded-xl border border-emerald-800" x-text="i.categoria"></span>
+                  <span class="text-[10px] px-2 py-0.5 rounded-full font-bold" :class="Number(i.stock_actual) <= Number(i.stock_minimo) ? 'bg-red-950 text-red-300' : 'bg-emerald-950 text-emerald-300'" x-text="Number(i.stock_actual) <= Number(i.stock_minimo) ? '⚠️ Reponer' : '✓ OK'"></span>
                 </div>
+                <h3 class="font-bold text-white text-base mb-3" x-text="i.item"></h3>
+
+                <template x-if="i.categoria === 'Prendas'">
+                  <div class="bg-crisDark/60 border border-emerald-900/50 rounded-2xl p-3 mb-4 space-y-2.5">
+                    <div class="flex justify-between items-center">
+                      <div>
+                        <p class="text-[10px] text-emerald-300/60 font-semibold">TOTAL PRENDAS</p>
+                        <p class="text-xl font-black text-white"><span x-text="i.stock_actual"></span> <span class="text-xs text-emerald-300/70" x-text="i.unidad"></span></p>
+                      </div>
+                      <button type="button" @click="abrirDetalleStock(i)" class="bg-crisGold hover:bg-[#c29263] text-crisDark px-3 py-1.5 rounded-xl text-xs font-bold transition shadow">
+                        Talles / Colores
+                      </button>
+                    </div>
+                    <p class="text-[11px] text-emerald-200/75" x-text="(i.detalle_stock?.length || 0) > 0 ? (i.detalle_stock.length + ' combinaciones color + talle cargadas') : 'Sin desglose cargado todavía'"></p>
+                  </div>
+                </template>
+
+                <template x-if="i.categoria !== 'Prendas'">
+                  <div class="bg-crisDark/60 border border-emerald-900/50 rounded-2xl p-3 flex justify-between items-center mb-4">
+                    <div><p class="text-[10px] text-emerald-300/60 font-semibold">DISPONIBLE</p><p class="text-xl font-black text-white"><span x-text="i.stock_actual"></span> <span class="text-xs text-emerald-300/70" x-text="i.unidad"></span></p></div>
+                    <div class="flex items-center gap-1.5"><button @click="ajustarStockRapido(i, -1)" class="bg-emerald-950 text-emerald-300 w-8 h-8 rounded-xl border border-emerald-800 font-bold">-</button><button @click="ajustarStockRapido(i, 1)" class="bg-emerald-950 text-emerald-300 w-8 h-8 rounded-xl border border-emerald-800 font-bold">+</button></div>
+                  </div>
+                </template>
               </div>
               <div class="pt-3 border-t border-emerald-900/40 flex justify-end gap-2 text-xs"><button @click="prepararEdicionStock(i)" class="text-emerald-300 bg-emerald-950 px-3 py-1 rounded-lg border border-emerald-800">Editar</button><button @click="eliminarItemStock(i.id)" class="text-red-300 bg-red-950 px-3 py-1 rounded-lg border border-red-900">Eliminar</button></div>
             </div>
@@ -1439,6 +1573,52 @@
             <div><label class="text-emerald-300">Stock Mínimo de Alerta</label><input type="number" x-model.number="nuevoItemStock.stock_minimo" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div>
             <div class="flex justify-end gap-2 pt-2"><button type="button" @click="abrirModalStock = false" class="bg-gray-800 text-gray-300 px-4 py-2 rounded-xl">Cancelar</button><button type="submit" class="bg-crisGold text-crisDark px-4 py-2 rounded-xl font-bold">Guardar</button></div>
           </form>
+        </div>
+      </div>
+
+      <!-- MODAL DESGLOSE STOCK POR COLOR + TALLE -->
+      <div x-show="abrirModalDetalleStock" class="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50" style="display: none;" @keydown.escape.window="abrirModalDetalleStock = false">
+        <div class="bg-crisCard border border-emerald-800 rounded-3xl p-6 w-full max-w-lg shadow-2xl max-h-[90vh] overflow-y-auto" @click.away="abrirModalDetalleStock = false">
+          <div class="flex justify-between items-start mb-4 gap-3">
+            <div>
+              <h3 class="text-lg font-black text-white" x-text="itemDetalleStock?.item || 'Prenda'"></h3>
+              <p class="text-xs text-crisGold" x-text="'Total desglosado: ' + totalDetalleStockModal + ' unidades'"></p>
+            </div>
+            <button type="button" @click="abrirModalDetalleStock = false" class="text-emerald-300 hover:text-white bg-crisDark border border-emerald-800 px-3 py-1 rounded-xl text-xs font-bold">✕</button>
+          </div>
+
+          <div class="space-y-2.5 mb-4 text-xs">
+            <div class="flex justify-between items-center">
+              <span class="text-emerald-200 font-semibold">Renglones por color y talle</span>
+              <button type="button" @click="agregarRenglonDetalleStock()" class="bg-emerald-900 hover:bg-emerald-800 text-white px-3 py-1.5 rounded-xl font-bold">+ Agregar renglón</button>
+            </div>
+
+            <template x-for="(r, idx) in renglonesDetalleStock" :key="idx">
+              <div class="grid grid-cols-12 gap-1.5 items-center bg-crisDark/70 p-2 rounded-2xl border border-emerald-900/60">
+                <select x-model="r.color" class="col-span-5 bg-crisCard border border-emerald-800 rounded-lg px-2 py-1.5 text-white">
+                  <template x-for="col in coloresPorPrenda(itemDetalleStock?.item)" :key="col.nombre">
+                    <option :value="col.nombre" x-text="col.nombre"></option>
+                  </template>
+                </select>
+                <select x-model="r.talle" class="col-span-2 bg-crisCard border border-emerald-800 rounded-lg px-1.5 py-1.5 text-white">
+                  <template x-for="tl in tallesDisponibles(itemDetalleStock?.item)" :key="tl">
+                    <option :value="tl" x-text="tl"></option>
+                  </template>
+                </select>
+                <div class="col-span-4 flex items-center justify-center gap-1 bg-crisCard border border-emerald-800 rounded-lg px-1 py-0.5">
+                  <button type="button" @click="ajustarRenglonDetalleStock(idx, -1)" class="text-crisGold font-bold px-1.5">-</button>
+                  <input type="number" min="0" x-model.number="r.cantidad" class="w-10 bg-transparent text-center text-white font-bold focus:outline-none" />
+                  <button type="button" @click="ajustarRenglonDetalleStock(idx, 1)" class="text-crisGold font-bold px-1.5">+</button>
+                </div>
+                <button type="button" @click="quitarRenglonDetalleStock(idx)" class="col-span-1 text-red-400 font-bold text-center">✕</button>
+              </div>
+            </template>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-2 border-t border-emerald-900/50 text-xs">
+            <button type="button" @click="abrirModalDetalleStock = false" class="bg-gray-800 text-gray-300 px-4 py-2 rounded-xl">Cancelar</button>
+            <button type="button" @click="guardarDetalleStock()" :disabled="guardandoDetalleStock" class="bg-crisGold disabled:opacity-60 text-crisDark px-4 py-2 rounded-xl font-bold" x-text="guardandoDetalleStock ? 'Guardando...' : 'Guardar Stock'"></button>
+          </div>
         </div>
       </div>
 
