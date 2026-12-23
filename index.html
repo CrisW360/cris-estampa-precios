@@ -52,10 +52,16 @@
           incluirEntregadosEnConfirmados: false,
           mostrarTotalizador: true,
 
+          // Visor de Preview (bajo demanda)
+          previewModal: { abierta: false, url: "", cargando: false, error: "", pedido: null },
+          guardandoPedido: false,
+
           // Control de Modales y Formularios
           abrirModalPedido: false,
           modoEdicionPedido: false,
           pedidoIdEditando: null,
+          archivoBoceto: null,
+          quitarBocetoActual: false,
           nuevo: {
             cliente_id: "",
             detalle: "",
@@ -66,6 +72,7 @@
             modalidad_entrega: "-",
             direccion_envio: "",
             lienzo_ok: false,
+            preview_path: null,
             items: []
           },
 
@@ -308,6 +315,7 @@
                 modalidad_entrega: p.modalidad_entrega || '-',
                 direccion_envio: p.direccion_envio || '',
                 lienzo_ok: Boolean(p.lienzo_ok),
+                preview_path: p.preview_path || null,
                 items: Array.isArray(p.items) ? p.items : []
               }));
             } catch (e) { console.error(e); }
@@ -412,6 +420,56 @@
             }
           },
 
+          // Preview / Storage (bucket: 'bocetos')
+          onSeleccionarBoceto(event) {
+            const file = event.target.files?.[0] || null;
+            this.archivoBoceto = file;
+            if (file) this.quitarBocetoActual = false;
+          },
+
+          async abrirPreviewPedido(p) {
+            if (!p?.preview_path) return;
+            this.previewModal = { abierta: true, url: "", cargando: true, error: "", pedido: p };
+
+            const { data, error } = await supabaseClient.storage
+              .from("bocetos")
+              .createSignedUrl(p.preview_path, 3600);
+
+            if (error || !data?.signedUrl) {
+              console.error("Error cargando preview:", error);
+              this.previewModal.error = "No se pudo cargar el boceto. Verificá los permisos del bucket 'bocetos'.";
+              this.previewModal.cargando = false;
+              return;
+            }
+            this.previewModal.url = data.signedUrl;
+            this.previewModal.cargando = false;
+          },
+
+          cerrarPreviewModal() {
+            this.previewModal = { abierta: false, url: "", cargando: false, error: "", pedido: null };
+          },
+
+          async subirBocetoStorage(pedidoId, file) {
+            const extRaw = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
+            const ext = extRaw || 'png';
+            const path = `pedidos/${pedidoId}/${Date.now()}.${ext}`;
+            const { error } = await supabaseClient.storage
+              .from("bocetos")
+              .upload(path, file, {
+                cacheControl: "3600",
+                upsert: false,
+                contentType: file.type || `image/${ext}`
+              });
+            if (error) throw error;
+            return path;
+          },
+
+          async eliminarBocetoStorage(path) {
+            if (!path) return;
+            const { error } = await supabaseClient.storage.from("bocetos").remove([path]);
+            if (error) console.warn("No se pudo eliminar el boceto anterior:", error.message);
+          },
+
           // Renglones de Prendas
           crearItemVacio() {
             return { prenda: 'Remeras Adulto', color: 'Negro', talle: 'L', cantidad: 1 };
@@ -501,6 +559,10 @@
 
           abrirCrearPedido() {
             this.modoEdicionPedido = false;
+            this.pedidoIdEditando = null;
+            this.archivoBoceto = null;
+            this.quitarBocetoActual = false;
+            if (this.$refs.inputBoceto) this.$refs.inputBoceto.value = "";
             this.nuevo = {
               cliente_id: "",
               detalle: "",
@@ -511,6 +573,7 @@
               modalidad_entrega: "-",
               direccion_envio: "",
               lienzo_ok: false,
+              preview_path: null,
               items: [this.crearItemVacio()]
             };
             this.abrirModalPedido = true;
@@ -519,6 +582,9 @@
           prepararEdicionPedido(p) {
             this.modoEdicionPedido = true;
             this.pedidoIdEditando = p.id;
+            this.archivoBoceto = null;
+            this.quitarBocetoActual = false;
+            if (this.$refs.inputBoceto) this.$refs.inputBoceto.value = "";
             this.nuevo = {
               cliente_id: p.cliente_id || "",
               detalle: p.detalle,
@@ -529,47 +595,111 @@
               modalidad_entrega: p.modalidad_entrega || "-",
               direccion_envio: p.direccion_envio || "",
               lienzo_ok: Boolean(p.lienzo_ok),
+              preview_path: p.preview_path || null,
               items: Array.isArray(p.items) ? p.items.map((it) => ({ ...it })) : []
             };
             this.abrirModalPedido = true;
           },
 
           async guardarPedido() {
-            const itemsLimpios = (this.nuevo.items || [])
-              .filter((it) => (Number(it.cantidad) || 0) > 0)
-              .map((it) => ({
-                prenda: String(it.prenda || 'Remeras Adulto').trim(),
-                color: String(it.color || 'Negro').trim(),
-                talle: String(it.talle || 'L').trim(),
-                cantidad: Number(it.cantidad) || 1
-              }));
+            if (this.guardandoPedido) return;
+            this.guardandoPedido = true;
 
-            const modalidad = this.nuevo.modalidad_entrega || '-';
-            const payload = {
-              cliente_id: this.nuevo.cliente_id || null,
-              detalle: this.nuevo.detalle,
-              seña: Number(this.nuevo.seña) || 0,
-              total: Number(this.nuevo.total) || 0,
-              etiqueta: this.nuevo.etiqueta || 'General',
-              link_carpeta: (this.nuevo.link_carpeta || '').trim() || null,
-              modalidad_entrega: modalidad,
-              direccion_envio: modalidad === 'Envío' ? (this.nuevo.direccion_envio || '').trim() || null : null,
-              lienzo_ok: Boolean(this.nuevo.lienzo_ok),
-              items: itemsLimpios
-            };
+            try {
+              const itemsLimpios = (this.nuevo.items || [])
+                .filter((it) => (Number(it.cantidad) || 0) > 0)
+                .map((it) => ({
+                  prenda: String(it.prenda || 'Remeras Adulto').trim(),
+                  color: String(it.color || 'Negro').trim(),
+                  talle: String(it.talle || 'L').trim(),
+                  cantidad: Number(it.cantidad) || 1
+                }));
 
-            if (this.modoEdicionPedido) {
-              await supabaseClient.from("pedidos").update(payload).eq("id", this.pedidoIdEditando);
-            } else {
-              payload.estado = 'Pendiente';
-              payload.stock_descontado = false;
-              await supabaseClient.from("pedidos").insert([payload]);
+              const modalidad = this.nuevo.modalidad_entrega || '-';
+              const payload = {
+                cliente_id: this.nuevo.cliente_id || null,
+                detalle: this.nuevo.detalle,
+                seña: Number(this.nuevo.seña) || 0,
+                total: Number(this.nuevo.total) || 0,
+                etiqueta: this.nuevo.etiqueta || 'General',
+                link_carpeta: (this.nuevo.link_carpeta || '').trim() || null,
+                modalidad_entrega: modalidad,
+                direccion_envio: modalidad === 'Envío' ? (this.nuevo.direccion_envio || '').trim() || null : null,
+                lienzo_ok: Boolean(this.nuevo.lienzo_ok),
+                items: itemsLimpios
+              };
+
+              if (this.modoEdicionPedido) {
+                const rutaAnterior = this.nuevo.preview_path || null;
+                let nuevaRuta = null;
+
+                if (this.archivoBoceto) {
+                  nuevaRuta = await this.subirBocetoStorage(this.pedidoIdEditando, this.archivoBoceto);
+                  payload.preview_path = nuevaRuta;
+                } else if (this.quitarBocetoActual && rutaAnterior) {
+                  payload.preview_path = null;
+                }
+
+                const { error } = await supabaseClient
+                  .from("pedidos")
+                  .update(payload)
+                  .eq("id", this.pedidoIdEditando);
+
+                if (error) {
+                  if (nuevaRuta) await this.eliminarBocetoStorage(nuevaRuta);
+                  throw error;
+                }
+
+                // Si se reemplazó o quitó el boceto, borramos el archivo anterior del Storage
+                if ((nuevaRuta || this.quitarBocetoActual) && rutaAnterior) {
+                  await this.eliminarBocetoStorage(rutaAnterior);
+                }
+              } else {
+                payload.estado = 'Pendiente';
+                payload.stock_descontado = false;
+
+                const { data, error } = await supabaseClient
+                  .from("pedidos")
+                  .insert([payload])
+                  .select("id")
+                  .single();
+
+                if (error) throw error;
+
+                if (this.archivoBoceto && data?.id) {
+                  const nuevaRuta = await this.subirBocetoStorage(data.id, this.archivoBoceto);
+                  const { error: errUpdate } = await supabaseClient
+                    .from("pedidos")
+                    .update({ preview_path: nuevaRuta })
+                    .eq("id", data.id);
+                  if (errUpdate) {
+                    await this.eliminarBocetoStorage(nuevaRuta);
+                    throw errUpdate;
+                  }
+                }
+              }
+
+              this.archivoBoceto = null;
+              this.quitarBocetoActual = false;
+              this.abrirModalPedido = false;
+              await this.cargarPedidos();
+            } catch (e) {
+              console.error("Error guardando pedido:", e);
+              alert("Error al guardar el pedido o subir el boceto: " + (e.message || e));
+            } finally {
+              this.guardandoPedido = false;
             }
-            this.abrirModalPedido = false;
-            await this.cargarPedidos();
           },
 
-          async eliminarPedido(id) { if (confirm("¿Eliminar pedido?")) { await supabaseClient.from("pedidos").delete().eq("id", id); await this.cargarPedidos(); } },
+          async eliminarPedido(id) {
+            if (!confirm("¿Eliminar pedido?")) return;
+            const pedido = this.pedidos.find((p) => p.id === id);
+            const { error } = await supabaseClient.from("pedidos").delete().eq("id", id);
+            if (!error && pedido?.preview_path) {
+              await this.eliminarBocetoStorage(pedido.preview_path);
+            }
+            await this.cargarPedidos();
+          },
 
           abrirCrearCliente() { this.modoEdicionCliente = false; this.nuevoCliente = { nombre: "", telefono: "", email: "", localidad: "Rosario", zona: "", notas: "" }; this.abrirModalCliente = true; },
           prepararEdicionCliente(c) { this.modoEdicionCliente = true; this.clienteIdEditando = c.id; this.nuevoCliente = { ...c }; this.abrirModalCliente = true; },
@@ -910,8 +1040,21 @@
                   </div>
                 </template>
 
-                <div class="mb-3">
-                  <template x-if="p.link_carpeta"><a :href="p.link_carpeta" target="_blank" class="w-full bg-crisDark hover:bg-emerald-950 border border-emerald-800 rounded-2xl py-2 px-3 flex items-center justify-center gap-2 text-xs font-bold text-crisGold">📁 Abrir Carpeta Drive</a></template>
+                <!-- Preview bajo demanda + Drive opcional -->
+                <div class="mb-3 space-y-2">
+                  <template x-if="p.preview_path">
+                    <button
+                      type="button"
+                      @click="abrirPreviewPedido(p)"
+                      class="w-full bg-crisDark hover:bg-emerald-950 border border-crisGold/50 rounded-2xl py-2 px-3 flex items-center justify-center gap-2 text-xs font-bold text-crisGold transition">
+                      🖼️ Ver boceto
+                    </button>
+                  </template>
+                  <template x-if="p.link_carpeta">
+                    <a :href="p.link_carpeta" target="_blank" class="w-full bg-crisDark hover:bg-emerald-950 border border-emerald-800 rounded-2xl py-1.5 px-3 flex items-center justify-center gap-2 text-[11px] font-semibold text-emerald-300">
+                      📁 Abrir Carpeta Drive
+                    </a>
+                  </template>
                 </div>
 
                 <div class="mb-4">
@@ -1049,6 +1192,31 @@
         </div>
       </div>
 
+      <!-- MODAL VISOR DE BOCETO / PREVIEW -->
+      <div x-show="previewModal.abierta" class="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50" style="display: none;" @keydown.escape.window="cerrarPreviewModal()">
+        <div class="bg-crisCard border border-emerald-800 rounded-3xl p-4 sm:p-5 w-full max-w-2xl shadow-2xl relative" @click.away="cerrarPreviewModal()">
+          <div class="flex justify-between items-center mb-3 gap-3">
+            <div>
+              <h3 class="text-sm font-black text-white">Boceto del pedido</h3>
+              <p class="text-[11px] text-crisGold" x-text="previewModal.pedido?.clientes ? previewModal.pedido.clientes.nombre : 'Cliente Genérico'"></p>
+            </div>
+            <button type="button" @click="cerrarPreviewModal()" class="text-emerald-300 hover:text-white bg-crisDark border border-emerald-800 px-3 py-1 rounded-xl text-xs font-bold">✕ Cerrar</button>
+          </div>
+
+          <div class="bg-crisDark rounded-2xl border border-emerald-900/60 min-h-[240px] flex items-center justify-center overflow-hidden p-2">
+            <template x-if="previewModal.cargando">
+              <p class="text-xs text-emerald-300 animate-pulse">Cargando boceto...</p>
+            </template>
+            <template x-if="!previewModal.cargando && previewModal.error">
+              <p class="text-xs text-red-300 text-center px-4" x-text="previewModal.error"></p>
+            </template>
+            <template x-if="!previewModal.cargando && previewModal.url">
+              <img :src="previewModal.url" alt="Boceto del pedido" class="max-h-[75vh] w-auto object-contain rounded-xl" />
+            </template>
+          </div>
+        </div>
+      </div>
+
       <!-- MODAL NUEVO / EDITAR PEDIDO -->
       <div x-show="abrirModalPedido" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50" style="display: none;">
         <div class="bg-crisCard border border-emerald-900 rounded-3xl p-6 w-full max-w-lg shadow-2xl max-h-[90vh] overflow-y-auto" @click.away="abrirModalPedido = false">
@@ -1087,6 +1255,27 @@
 
             <div><label class="text-emerald-300">Detalle</label><textarea x-model="nuevo.detalle" required rows="2" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white"></textarea></div>
 
+            <!-- Boceto / Preview -->
+            <div class="bg-crisDark/60 border border-emerald-800/70 rounded-2xl p-3 space-y-2">
+              <div class="flex justify-between items-center">
+                <label class="text-crisGold font-bold">Boceto / Mockup (opcional)</label>
+                <template x-if="modoEdicionPedido && nuevo.preview_path && !archivoBoceto">
+                  <label class="flex items-center gap-1.5 text-red-300 cursor-pointer select-none">
+                    <input type="checkbox" x-model="quitarBocetoActual" class="accent-red-400 rounded" />
+                    <span>Quitar boceto</span>
+                  </label>
+                </template>
+              </div>
+              <input
+                x-ref="inputBoceto"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                @change="onSeleccionarBoceto($event)"
+                class="w-full text-[11px] text-emerald-200 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-emerald-900 file:text-white hover:file:bg-emerald-800" />
+              <p class="text-[10px] text-emerald-300/70" x-show="archivoBoceto" x-text="'Archivo nuevo: ' + (archivoBoceto?.name || '') + ' (reemplaza y borra el anterior al guardar)'"></p>
+              <p class="text-[10px] text-emerald-300/60" x-show="!archivoBoceto && nuevo.preview_path && !quitarBocetoActual">Ya tiene un boceto cargado. Subí otro archivo si querés reemplazarlo.</p>
+            </div>
+
             <div class="grid grid-cols-2 gap-2">
               <div><label class="text-emerald-300">Entrega / Retiro</label>
                 <select x-model="nuevo.modalidad_entrega" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white">
@@ -1111,8 +1300,11 @@
 
             <div class="grid grid-cols-2 gap-2"><div><label class="text-emerald-300">Seña ($)</label><input type="number" x-model="nuevo.seña" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div><div><label class="text-emerald-300">Total ($)</label><input type="number" x-model="nuevo.total" required class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div></div>
             <div><label class="text-emerald-300">Etiqueta / Estado</label><input type="text" x-model="nuevo.etiqueta" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div>
-            <div><label class="text-emerald-300">Link Drive</label><input type="text" x-model="nuevo.link_carpeta" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div>
-            <div class="flex justify-end gap-2 pt-2"><button type="button" @click="abrirModalPedido = false" class="bg-gray-800 text-gray-300 px-4 py-2 rounded-xl">Cancelar</button><button type="submit" class="bg-crisGold text-crisDark px-4 py-2 rounded-xl font-bold">Guardar</button></div>
+            <div><label class="text-emerald-300">Link Drive (opcional)</label><input type="text" x-model="nuevo.link_carpeta" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" @click="abrirModalPedido = false" class="bg-gray-800 text-gray-300 px-4 py-2 rounded-xl">Cancelar</button>
+              <button type="submit" :disabled="guardandoPedido" class="bg-crisGold disabled:opacity-60 text-crisDark px-4 py-2 rounded-xl font-bold" x-text="guardandoPedido ? 'Guardando...' : 'Guardar'"></button>
+            </div>
           </form>
         </div>
       </div>
