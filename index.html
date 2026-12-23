@@ -37,6 +37,7 @@
           passwordLogin: "",
           recordarme: true,
           _actualizandoEstadoId: null,
+          _pagandoPedidoId: null,
 
           seccionActiva: 'pedidos',
           productos: [],
@@ -66,6 +67,7 @@
             cliente_id: "",
             detalle: "",
             seña: 0,
+            pagoSaldo: 0,
             total: 0,
             etiqueta: "General",
             link_carpeta: "",
@@ -312,6 +314,7 @@
               if (error) throw error;
               this.pedidos = (data || []).map((p) => ({
                 ...p,
+                pagoSaldo: Number(p.pago_saldo || 0),
                 modalidad_entrega: p.modalidad_entrega || '-',
                 direccion_envio: p.direccion_envio || '',
                 lienzo_ok: Boolean(p.lienzo_ok),
@@ -349,9 +352,55 @@
 
           formatMoney(val) { return "$ " + Math.round(val || 0).toLocaleString("es-AR"); },
 
+          // Helpers de Cobros por Pedido
+          totalAbonadoPedido(p) {
+            return (Number(p?.seña) || 0) + (Number(p?.pagoSaldo ?? p?.pago_saldo) || 0);
+          },
+
+          saldoPendientePedido(p) {
+            return Math.max(0, (Number(p?.total) || 0) - this.totalAbonadoPedido(p));
+          },
+
+          async cancelarSaldoPedido(p) {
+            if (!p?.id || this._pagandoPedidoId === p.id) return;
+            const saldo = this.saldoPendientePedido(p);
+            if (saldo <= 0) return;
+
+            const clienteNombre = p.clientes?.nombre || "Cliente Genérico";
+            if (!confirm(`¿Registrar pago total del saldo (${this.formatMoney(saldo)}) para ${clienteNombre}?`)) return;
+
+            this._pagandoPedidoId = p.id;
+            const nuevoPagoSaldo = (Number(p.pagoSaldo ?? p.pago_saldo) || 0) + saldo;
+
+            try {
+              const { data, error } = await supabaseClient
+                .from("pedidos")
+                .update({ pago_saldo: nuevoPagoSaldo })
+                .eq("id", p.id)
+                .select("id, pago_saldo")
+                .single();
+
+              if (error) throw error;
+              p.pago_saldo = Number(data.pago_saldo);
+              p.pagoSaldo = Number(data.pago_saldo);
+              this.mensaje = `Saldo cancelado (${this.formatMoney(saldo)}) en el pedido de ${clienteNombre}.`;
+              setTimeout(() => (this.mensaje = ""), 3000);
+            } catch (e) {
+              console.error("Error al registrar pago de saldo:", e);
+              alert("No se pudo registrar el pago del saldo.");
+            } finally {
+              this._pagandoPedidoId = null;
+            }
+          },
+
           get totalVentas() { return this.pedidos.reduce((acc, p) => acc + Number(p.total || 0), 0); },
-          get totalSeñasRecibidas() { return this.pedidos.reduce((acc, p) => acc + Number(p.seña || 0), 0); },
-          get totalSaldoPendiente() { return this.pedidos.reduce((acc, p) => acc + (Number(p.total || 0) - Number(p.seña || 0)), 0); },
+          get totalSeñasRecibidas() {
+            return this.pedidos.reduce(
+              (acc, p) => acc + Number(p.seña || 0) + Number(p.pagoSaldo ?? p.pago_saldo ?? 0),
+              0
+            );
+          },
+          get totalSaldoPendiente() { return this.pedidos.reduce((acc, p) => acc + this.saldoPendientePedido(p), 0); },
           get totalGastos() { return this.gastos.reduce((acc, g) => acc + Number(g.monto || 0), 0); },
           get gananciaNeta() { return this.totalVentas - this.totalGastos; },
 
@@ -567,6 +616,7 @@
               cliente_id: "",
               detalle: "",
               seña: 0,
+              pagoSaldo: 0,
               total: 0,
               etiqueta: "General",
               link_carpeta: "",
@@ -589,6 +639,7 @@
               cliente_id: p.cliente_id || "",
               detalle: p.detalle,
               seña: p.seña,
+              pagoSaldo: Number(p.pagoSaldo ?? p.pago_saldo ?? 0),
               total: p.total,
               etiqueta: p.etiqueta,
               link_carpeta: p.link_carpeta || "",
@@ -620,6 +671,7 @@
                 cliente_id: this.nuevo.cliente_id || null,
                 detalle: this.nuevo.detalle,
                 seña: Number(this.nuevo.seña) || 0,
+                pago_saldo: Number(this.nuevo.pagoSaldo) || 0,
                 total: Number(this.nuevo.total) || 0,
                 etiqueta: this.nuevo.etiqueta || 'General',
                 link_carpeta: (this.nuevo.link_carpeta || '').trim() || null,
@@ -650,7 +702,6 @@
                   throw error;
                 }
 
-                // Si se reemplazó o quitó el boceto, borramos el archivo anterior del Storage
                 if ((nuevaRuta || this.quitarBocetoActual) && rutaAnterior) {
                   await this.eliminarBocetoStorage(rutaAnterior);
                 }
@@ -1078,13 +1129,21 @@
                   </template>
 
                   <p class="text-sm text-emerald-200/80" x-text="p.detalle"></p>
-                  <div class="mt-2 text-xs text-emerald-300/70 flex justify-between"><span>Seña: <strong class="text-white" x-text="'$ ' + Number(p.seña || 0).toLocaleString('es-AR')"></strong></span><span>Saldo: <strong class="text-crisGold" x-text="'$ ' + (Number(p.total || 0) - Number(p.seña || 0)).toLocaleString('es-AR')"></strong></span></div>
+                  <div class="mt-2 text-xs text-emerald-300/70 flex justify-between items-center gap-2">
+                    <span>Seña: <strong class="text-white" x-text="formatMoney(p.seña)"></strong></span>
+                    <template x-if="saldoPendientePedido(p) > 0">
+                      <span>Saldo: <strong class="text-crisGold" x-text="formatMoney(saldoPendientePedido(p))"></strong></span>
+                    </template>
+                    <template x-if="saldoPendientePedido(p) === 0">
+                      <span class="text-emerald-300 font-bold">Saldado (<span x-text="formatMoney(totalAbonadoPedido(p))"></span>)</span>
+                    </template>
+                  </div>
                 </div>
               </div>
 
               <div class="pt-3 border-t border-emerald-900/40 flex flex-col gap-2 text-xs">
                 <div class="flex justify-between items-center">
-                  <span class="text-emerald-300/60">Total: <strong class="text-white" x-text="'$ ' + Number(p.total).toLocaleString('es-AR')"></strong></span>
+                  <span class="text-emerald-300/60">Total: <strong class="text-white" x-text="formatMoney(p.total)"></strong></span>
                   <select
                     :value="p.estado"
                     @change="actualizarEstado(p, $event.target.value)"
@@ -1105,7 +1164,19 @@
                     <option value="Envío">Envío</option>
                   </select>
                 </div>
-                <div class="flex justify-end gap-2"><button @click="prepararEdicionPedido(p)" class="text-emerald-300 bg-emerald-950 px-3 py-1 rounded-lg border border-emerald-800">Editar</button><button @click="eliminarPedido(p.id)" class="text-red-300 bg-red-950 px-3 py-1 rounded-lg border border-red-900">Eliminar</button></div>
+                <div class="flex justify-end gap-2">
+                  <template x-if="saldoPendientePedido(p) > 0">
+                    <button
+                      type="button"
+                      @click="cancelarSaldoPedido(p)"
+                      :disabled="_pagandoPedidoId === p.id"
+                      class="text-crisDark bg-crisGold hover:bg-[#c29263] disabled:opacity-60 px-3 py-1 rounded-lg font-bold">
+                      Pago
+                    </button>
+                  </template>
+                  <button @click="prepararEdicionPedido(p)" class="text-emerald-300 bg-emerald-950 px-3 py-1 rounded-lg border border-emerald-800">Editar</button>
+                  <button @click="eliminarPedido(p.id)" class="text-red-300 bg-red-950 px-3 py-1 rounded-lg border border-red-900">Eliminar</button>
+                </div>
               </div>
             </div>
           </template>
@@ -1136,7 +1207,7 @@
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           <div class="bg-crisCard border border-emerald-900/50 rounded-2xl p-4 shadow"><p class="text-[11px] uppercase text-emerald-300/60 font-semibold">Ventas Totales</p><p class="text-xl font-black text-white" x-text="formatMoney(totalVentas)"></p></div>
-          <div class="bg-crisCard border border-emerald-900/50 rounded-2xl p-4 shadow"><p class="text-[11px] uppercase text-emerald-300/60 font-semibold">Señas en Caja</p><p class="text-xl font-black text-emerald-300" x-text="formatMoney(totalSeñasRecibidas)"></p></div>
+          <div class="bg-crisCard border border-emerald-900/50 rounded-2xl p-4 shadow"><p class="text-[11px] uppercase text-emerald-300/60 font-semibold">Cobrado en Caja</p><p class="text-xl font-black text-emerald-300" x-text="formatMoney(totalSeñasRecibidas)"></p></div>
           <div class="bg-crisCard border border-emerald-900/50 rounded-2xl p-4 shadow"><p class="text-[11px] uppercase text-crisGold font-semibold">Saldo a Cobrar</p><p class="text-xl font-black text-crisGold" x-text="formatMoney(totalSaldoPendiente)"></p></div>
           <div class="bg-crisCard border border-emerald-900/50 rounded-2xl p-4 shadow"><p class="text-[11px] uppercase text-red-300 font-semibold">Gastos</p><p class="text-xl font-black text-red-300" x-text="formatMoney(totalGastos)"></p></div>
         </div>
@@ -1299,12 +1370,13 @@
             </div>
 
             <div class="grid grid-cols-2 gap-2"><div><label class="text-emerald-300">Seña ($)</label><input type="number" x-model="nuevo.seña" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div><div><label class="text-emerald-300">Total ($)</label><input type="number" x-model="nuevo.total" required class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div></div>
+            <div x-show="modoEdicionPedido">
+              <label class="text-emerald-300">Saldo cancelado asentado ($)</label>
+              <input type="number" x-model.number="nuevo.pagoSaldo" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" />
+            </div>
             <div><label class="text-emerald-300">Etiqueta / Estado</label><input type="text" x-model="nuevo.etiqueta" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div>
             <div><label class="text-emerald-300">Link Drive (opcional)</label><input type="text" x-model="nuevo.link_carpeta" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div>
-            <div class="flex justify-end gap-2 pt-2">
-              <button type="button" @click="abrirModalPedido = false" class="bg-gray-800 text-gray-300 px-4 py-2 rounded-xl">Cancelar</button>
-              <button type="submit" :disabled="guardandoPedido" class="bg-crisGold disabled:opacity-60 text-crisDark px-4 py-2 rounded-xl font-bold" x-text="guardandoPedido ? 'Guardando...' : 'Guardar'"></button>
-            </div>
+            <div class="flex justify-end gap-2 pt-2"><button type="button" @click="abrirModalPedido = false" class="bg-gray-800 text-gray-300 px-4 py-2 rounded-xl">Cancelar</button><button type="submit" :disabled="guardandoPedido" class="bg-crisGold disabled:opacity-60 text-crisDark px-4 py-2 rounded-xl font-bold" x-text="guardandoPedido ? 'Guardando...' : 'Guardar'"></button></div>
           </form>
         </div>
       </div>
