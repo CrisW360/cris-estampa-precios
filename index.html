@@ -38,7 +38,7 @@
           recordarme: true,
           _actualizandoEstadoId: null,
 
-          seccionActiva: 'calculadora',
+          seccionActiva: 'pedidos',
           productos: [],
           pedidos: [],
           clientes: [],
@@ -222,7 +222,7 @@
 
               this.sesionIniciada = true;
               this.abrirModalLogin = false;
-              this.seccionActiva = 'calculadora';
+              this.seccionActiva = 'pedidos';
               await this.cargarDatosCompletos();
               this.mensaje = "¡Bienvenido al panel de Cris Estampa!";
               setTimeout(() => (this.mensaje = ""), 3000);
@@ -237,7 +237,7 @@
           async cerrarSesion() {
             await supabaseClient.auth.signOut();
             this.sesionIniciada = false;
-            this.seccionActiva = 'calculadora';
+            this.seccionActiva = 'pedidos';
             this.emailLogin = "";
             this.passwordLogin = "";
           },
