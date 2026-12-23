@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Cris Estampa - Customizador y Gestor de Taller</title>
+    <title>Cris Estampa - Gestor de Taller</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -36,8 +36,9 @@
           emailLogin: "",
           passwordLogin: "",
           recordarme: true,
-          
-          seccionActiva: 'customizador',
+          _actualizandoEstadoId: null,
+
+          seccionActiva: 'calculadora',
           productos: [],
           pedidos: [],
           clientes: [],
@@ -45,11 +46,28 @@
           inventario: [],
           mensaje: "",
 
+          // Vistas y sub-filtros en Pedidos
+          vistaPedidos: 'activos', // 'activos' | 'confirmados' | 'a_confirmar' | 'entregados' | 'todos'
+          subFiltroConfirmados: 'Todos', // 'Todos' | 'Retiro en Echesortu' | 'Retiro en Zona Sur' | 'Envío'
+          incluirEntregadosEnConfirmados: false,
+          mostrarTotalizador: true,
+
           // Control de Modales y Formularios
           abrirModalPedido: false,
           modoEdicionPedido: false,
           pedidoIdEditando: null,
-          nuevo: { cliente_id: "", detalle: "", seña: 0, total: 0, etiqueta: "General", link_carpeta: "" },
+          nuevo: {
+            cliente_id: "",
+            detalle: "",
+            seña: 0,
+            total: 0,
+            etiqueta: "General",
+            link_carpeta: "",
+            modalidad_entrega: "-",
+            direccion_envio: "",
+            lienzo_ok: false,
+            items: []
+          },
 
           abrirModalCliente: false,
           modoEdicionCliente: false,
@@ -63,150 +81,110 @@
           modoEdicionStock: false,
           stockIdEditando: null,
           nuevoItemStock: { item: "", categoria: "Prendas", stock_actual: 0, unidad: "Unidades", stock_minimo: 2 },
-          
-          // Estados del Customizador Público
-          tipoPrenda: 'Remeras Adulto',
-          colorPrenda: 'Negro',
-          colorHex: '#111111',
-          talleSeleccionado: 'L',
-          
-          vistaPrevisualizacion: 'frente', // 'frente' o 'dorso'
-          
-          // Configuración de Frente (Ancho en cm)
-          imagenFrente: null,
-          anchoFrenteCm: 20,
-          posicionXFrente: 0,
-          posicionYFrente: 0,
 
-          // Configuración de Dorso (Ancho en cm)
-          imagenDorso: null,
-          anchoDorsoCm: 25,
-          posicionXDorso: 0,
-          posicionYDorso: 0,
-
-          observacionesDiseño: '',
-
-          // Paleta de colores filtrada
-          coloresPorPrenda() {
-            switch(this.tipoPrenda) {
-              case 'Remeras Adulto':
-                return [
-                  { nombre: 'Blanco', hex: '#ffffff' },
-                  { nombre: 'Melange Medio', hex: '#9ca3af' },
-                  { nombre: 'Melange Oscuro', hex: '#374151' },
-                  { nombre: 'Negro', hex: '#111111' },
-                  { nombre: 'Azul Marino', hex: '#1e3a8a' },
-                  { nombre: 'Azul Francia', hex: '#2563eb' },
-                  { nombre: 'Azul Aero', hex: '#3b82f6' },
-                  { nombre: 'Crema', hex: '#fef08a' },
-                  { nombre: 'Rojo', hex: '#dc2626' },
-                  { nombre: 'Lila', hex: '#c4b5fd' },
-                  { nombre: 'Violeta', hex: '#7c3aed' },
-                  { nombre: 'Amarillo Reactivo', hex: '#facc15' },
-                  { nombre: 'Wine', hex: '#831843' },
-                  { nombre: 'Naranja Pop', hex: '#f97316' }
-                ];
-              case 'Remeras Niños':
-                return [
-                  { nombre: 'Blanco', hex: '#ffffff' }, { nombre: 'Negro', hex: '#111111' },
-                  { nombre: 'Melange Claro', hex: '#d1d5db' }, { nombre: 'Melange Oscuro', hex: '#374151' },
-                  { nombre: 'Azul Marino', hex: '#1e3a8a' }, { nombre: 'Azul Francia', hex: '#2563eb' },
-                  { nombre: 'Azul Aero', hex: '#3b82f6' }, { nombre: 'Lila', hex: '#c4b5fd' },
-                  { nombre: 'Rosa', hex: '#fbcfe8' }, { nombre: 'Coral', hex: '#fda4af' },
-                  { nombre: 'Rojo', hex: '#dc2626' }, { nombre: 'Amarillo Pastel', hex: '#fef08a' },
-                  { nombre: 'Verde Militar', hex: '#3f6212' }, { nombre: 'Verde Bosque', hex: '#065f46' }
-                ];
-              case 'Musculosas':
-                return [
-                  { nombre: 'Blanco', hex: '#ffffff' }, { nombre: 'Negro', hex: '#111111' },
-                  { nombre: 'Rojo', hex: '#dc2626' }, { nombre: 'Melange Claro', hex: '#d1d5db' },
-                  { nombre: 'Violeta', hex: '#7c3aed' }, { nombre: 'Chocolate', hex: '#78350f' },
-                  { nombre: 'Verde Militar', hex: '#3f6212' }, { nombre: 'Verde Bosque', hex: '#065f46' },
-                  { nombre: 'Azul Francia', hex: '#2563eb' }, { nombre: 'Crema', hex: '#fef08a' },
-                  { nombre: 'Amarillo Pastel', hex: '#fef08a' }, { nombre: 'Rosa', hex: '#fbcfe8' },
-                  { nombre: 'Coral', hex: '#fda4af' }
-                ];
-              case 'Buzo Cuello Redondo':
-                return [
-                  { nombre: 'Blanco', hex: '#ffffff' }, { nombre: 'Negro', hex: '#111111' },
-                  { nombre: 'Melange Claro', hex: '#d1d5db' }, { nombre: 'Melange Medio', hex: '#9ca3af' },
-                  { nombre: 'Melange Oscuro', hex: '#374151' }, { nombre: 'Azul Marino', hex: '#1e3a8a' }
-                ];
-              case 'Buzo Canguro':
-                return [
-                  { nombre: 'Negro', hex: '#111111' }, { nombre: 'Melange Claro', hex: '#d1d5db' },
-                  { nombre: 'Melange Medio', hex: '#9ca3af' }, { nombre: 'Melange Oscuro', hex: '#374151' },
-                  { nombre: 'Crema', hex: '#fef08a' }, { nombre: 'Azul Marino', hex: '#1e3a8a' },
-                  { nombre: 'Verde Bosque', hex: '#065f46' }, { nombre: 'Verde Militar', hex: '#3f6212' },
-                  { nombre: 'Chocolate', hex: '#78350f' }, { nombre: 'Bordo', hex: '#831843' }
-                ];
-              case 'Bolsas Tote Bags':
-                return [
-                  { nombre: 'Natural / Crudo', hex: '#fdfbf7' }, { nombre: 'Negro', hex: '#111111' }
-                ];
-              default:
-                return [{ nombre: 'Negro', hex: '#111111' }];
-            }
+          normalizarNombrePrenda(nombre) {
+            return String(nombre || "").trim().toLowerCase();
           },
 
-          tallesDisponibles() {
-            if (this.tipoPrenda === 'Remeras Niños') {
-              return ['4', '6', '8', '10', '12', '14', '16'];
-            } else if (this.tipoPrenda === 'Bolsas Tote Bags') {
-              return ['Único'];
-            } else {
-              return ['S', 'M', 'L', 'XL', 'XXL'];
+          tiposPrendaCatalogo() {
+            const base = [
+              'Remeras Adulto',
+              'Remeras Niños',
+              'Musculosas',
+              'Buzo Cuello Redondo',
+              'Buzo Canguro',
+              'Croptops',
+              'Bolsas Tote Bags'
+            ];
+            if (!Array.isArray(this.productos) || this.productos.length === 0) return base;
+            const desdeDb = this.productos.map((p) => String(p.nombre || "").trim()).filter(Boolean);
+            const merged = [...desdeDb];
+            for (const b of base) {
+              if (!merged.some((m) => this.normalizarNombrePrenda(m) === this.normalizarNombrePrenda(b))) {
+                merged.push(b);
+              }
             }
+            return merged;
           },
 
-          actualizarTipoPrenda() {
-            let cols = this.coloresPorPrenda();
-            this.colorPrenda = cols[0].nombre;
-            this.colorHex = cols[0].hex;
-            let talles = this.tallesDisponibles();
-            this.talleSeleccionado = talles[0];
+          coloresPorPrenda(prenda = 'Remeras Adulto') {
+            const p = this.normalizarNombrePrenda(prenda);
+            if (p.includes('remera adulto') || p.includes('remeras adulto')) {
+              return [
+                { nombre: 'Blanco', hex: '#ffffff' },
+                { nombre: 'Melange Medio', hex: '#9ca3af' },
+                { nombre: 'Melange Oscuro', hex: '#374151' },
+                { nombre: 'Negro', hex: '#111111' },
+                { nombre: 'Azul Marino', hex: '#1e3a8a' },
+                { nombre: 'Azul Francia', hex: '#2563eb' },
+                { nombre: 'Azul Aero', hex: '#3b82f6' },
+                { nombre: 'Crema', hex: '#fef08a' },
+                { nombre: 'Rojo', hex: '#dc2626' },
+                { nombre: 'Lila', hex: '#c4b5fd' },
+                { nombre: 'Violeta', hex: '#7c3aed' },
+                { nombre: 'Amarillo Reactivo', hex: '#facc15' },
+                { nombre: 'Wine', hex: '#831843' },
+                { nombre: 'Naranja Pop', hex: '#f97316' }
+              ];
+            }
+            if (p.includes('niño')) {
+              return [
+                { nombre: 'Blanco', hex: '#ffffff' }, { nombre: 'Negro', hex: '#111111' },
+                { nombre: 'Melange Claro', hex: '#d1d5db' }, { nombre: 'Melange Oscuro', hex: '#374151' },
+                { nombre: 'Azul Marino', hex: '#1e3a8a' }, { nombre: 'Azul Francia', hex: '#2563eb' },
+                { nombre: 'Azul Aero', hex: '#3b82f6' }, { nombre: 'Lila', hex: '#c4b5fd' },
+                { nombre: 'Rosa', hex: '#fbcfe8' }, { nombre: 'Coral', hex: '#fda4af' },
+                { nombre: 'Rojo', hex: '#dc2626' }, { nombre: 'Amarillo Pastel', hex: '#fef08a' },
+                { nombre: 'Verde Militar', hex: '#3f6212' }, { nombre: 'Verde Bosque', hex: '#065f46' }
+              ];
+            }
+            if (p.includes('musculosa')) {
+              return [
+                { nombre: 'Blanco', hex: '#ffffff' }, { nombre: 'Negro', hex: '#111111' },
+                { nombre: 'Rojo', hex: '#dc2626' }, { nombre: 'Melange Claro', hex: '#d1d5db' },
+                { nombre: 'Violeta', hex: '#7c3aed' }, { nombre: 'Chocolate', hex: '#78350f' },
+                { nombre: 'Verde Militar', hex: '#3f6212' }, { nombre: 'Verde Bosque', hex: '#065f46' },
+                { nombre: 'Azul Francia', hex: '#2563eb' }, { nombre: 'Crema', hex: '#fef08a' },
+                { nombre: 'Amarillo Pastel', hex: '#fef08a' }, { nombre: 'Rosa', hex: '#fbcfe8' },
+                { nombre: 'Coral', hex: '#fda4af' }
+              ];
+            }
+            if (p.includes('cuello redondo')) {
+              return [
+                { nombre: 'Blanco', hex: '#ffffff' }, { nombre: 'Negro', hex: '#111111' },
+                { nombre: 'Melange Claro', hex: '#d1d5db' }, { nombre: 'Melange Medio', hex: '#9ca3af' },
+                { nombre: 'Melange Oscuro', hex: '#374151' }, { nombre: 'Azul Marino', hex: '#1e3a8a' }
+              ];
+            }
+            if (p.includes('canguro')) {
+              return [
+                { nombre: 'Negro', hex: '#111111' }, { nombre: 'Melange Claro', hex: '#d1d5db' },
+                { nombre: 'Melange Medio', hex: '#9ca3af' }, { nombre: 'Melange Oscuro', hex: '#374151' },
+                { nombre: 'Crema', hex: '#fef08a' }, { nombre: 'Azul Marino', hex: '#1e3a8a' },
+                { nombre: 'Verde Bosque', hex: '#065f46' }, { nombre: 'Verde Militar', hex: '#3f6212' },
+                { nombre: 'Chocolate', hex: '#78350f' }, { nombre: 'Bordo', hex: '#831843' }
+              ];
+            }
+            if (p.includes('crop')) {
+              return [
+                { nombre: 'Blanco', hex: '#ffffff' },
+                { nombre: 'Negro', hex: '#111111' }
+              ];
+            }
+            if (p.includes('tote')) {
+              return [
+                { nombre: 'Natural / Crudo', hex: '#fdfbf7' }, { nombre: 'Negro', hex: '#111111' }
+              ];
+            }
+            return [{ nombre: 'Negro', hex: '#111111' }];
           },
 
-          seleccionarColor(c) {
-            this.colorPrenda = c.nombre;
-            this.colorHex = c.hex;
-          },
-
-          cargarImagenFrente(event) {
-            const file = event.target.files[0];
-            if (file) {
-              this.imagenFrente = URL.createObjectURL(file);
-            }
-          },
-
-          cargarImagenDorso(event) {
-            const file = event.target.files[0];
-            if (file) {
-              this.imagenDorso = URL.createObjectURL(file);
-            }
-          },
-
-          enviarPedidoWhatsApp() {
-            let texto = `Hola Cris! Estuve armando este diseño en la web de Cris Estampa:\n\n`;
-            texto += `*Prenda:* ${this.tipoPrenda} (${this.colorPrenda})\n`;
-            texto += `*Talle:* ${this.talleSeleccionado}\n\n`;
-            
-            if (this.imagenFrente) {
-              texto += `*FRENTE:* Estampa de ${this.anchoFrenteCm} cm de ancho (Pos X: ${this.posicionXFrente}px, Y: ${this.posicionYFrente}px)\n`;
-            }
-            if (this.imagenDorso) {
-              texto += `*DORSO:* Estampa de ${this.anchoDorsoCm} cm de ancho (Pos X: ${this.posicionXDorso}px, Y: ${this.posicionYDorso}px)\n`;
-            }
-            
-            if (this.observacionesDiseño) {
-              texto += `\n*Notas:* ${this.observacionesDiseño}\n`;
-            }
-            texto += `\n(Te adjunto la captura o imagen de mi diseño en este chat para que lo veas). ¡Gracias!`;
-            
-            let tuNumero = "5493413457465"; 
-            
-            let url = `https://wa.me/${tuNumero}?text=` + encodeURIComponent(texto);
-            window.open(url, '_blank');
+          tallesDisponibles(prenda = 'Remeras Adulto') {
+            const p = this.normalizarNombrePrenda(prenda);
+            if (p.includes('niño')) return ['4', '6', '8', '10', '12', '14', '16'];
+            if (p.includes('crop')) return ['1', '2', '3'];
+            if (p.includes('tote')) return ['Único'];
+            return ['S', 'M', 'L', 'XL', 'XXL'];
           },
 
           async init() {
@@ -229,12 +207,12 @@
           async iniciarSesion() {
             this.cargandoLogin = true;
             try {
-              const { data, error } = await supabaseClient.auth.signInWithPassword({
+              const { error } = await supabaseClient.auth.signInWithPassword({
                 email: this.emailLogin,
                 password: this.passwordLogin,
               });
               if (error) throw error;
-              
+
               this.sesionIniciada = true;
               this.abrirModalLogin = false;
               this.seccionActiva = 'calculadora';
@@ -252,7 +230,7 @@
           async cerrarSesion() {
             await supabaseClient.auth.signOut();
             this.sesionIniciada = false;
-            this.seccionActiva = 'customizador';
+            this.seccionActiva = 'calculadora';
             this.emailLogin = "";
             this.passwordLogin = "";
           },
@@ -267,11 +245,11 @@
 
           async cargarProductos() {
             try {
-              let { data, error } = await supabaseClient.from("productos").select("*");
+              const { data, error } = await supabaseClient.from("productos").select("*");
               if (error) throw error;
-              this.productos = data.map((p) => ({
+              this.productos = (data || []).map((p) => ({
                 id: p.id,
-                nombre: p.nombre,
+                nombre: String(p.nombre || "").trim(),
                 costoPrenda: p.costo_prenda,
                 costoDtf: p.costo_dtf,
                 costoPackaging: p.costo_packaging,
@@ -283,7 +261,7 @@
 
           async cargarClientes() {
             try {
-              let { data, error } = await supabaseClient.from("clientes").select("*").order("nombre");
+              const { data, error } = await supabaseClient.from("clientes").select("*").order("nombre");
               if (error) throw error;
               this.clientes = data || [];
             } catch (e) { console.error(e); }
@@ -291,15 +269,24 @@
 
           async cargarPedidos() {
             try {
-              let { data, error } = await supabaseClient.from("pedidos").select("*, clientes(nombre, telefono, localidad, zona)").order("fecha_creacion", { ascending: false });
+              const { data, error } = await supabaseClient
+                .from("pedidos")
+                .select("*, clientes(nombre, telefono, localidad, zona)")
+                .order("fecha_creacion", { ascending: false });
               if (error) throw error;
-              this.pedidos = data || [];
+              this.pedidos = (data || []).map((p) => ({
+                ...p,
+                modalidad_entrega: p.modalidad_entrega || '-',
+                direccion_envio: p.direccion_envio || '',
+                lienzo_ok: Boolean(p.lienzo_ok),
+                items: Array.isArray(p.items) ? p.items : []
+              }));
             } catch (e) { console.error(e); }
           },
 
           async cargarGastos() {
             try {
-              let { data, error } = await supabaseClient.from("gastos").select("*").order("fecha", { ascending: false });
+              const { data, error } = await supabaseClient.from("gastos").select("*").order("fecha", { ascending: false });
               if (error) throw error;
               this.gastos = data || [];
             } catch (e) { console.error(e); }
@@ -307,7 +294,7 @@
 
           async cargarInventario() {
             try {
-              let { data, error } = await supabaseClient.from("inventario").select("*").order("item");
+              const { data, error } = await supabaseClient.from("inventario").select("*").order("item");
               if (error) throw error;
               this.inventario = data || [];
             } catch (e) { console.error(e); }
@@ -317,7 +304,7 @@
           calcularTotalUnitario(p) { return (Number(p.costoPrenda) || 0) + (Number(p.costoDtf) || 0) + (Number(p.costoPackaging) || 0); },
           calcularPrecioUnitario(p) { return this.calcularTotalUnitario(p) * (Number(p.multiplicador) || 2.0); },
           calcularGananciaUnitaria(p) { return this.calcularPrecioUnitario(p) - this.calcularTotalUnitario(p); },
-          
+
           // Cálculos de Lote
           calcularTotalLote(p) { return this.calcularTotalUnitario(p) * (Number(p.cantidad) || 1); },
           calcularPrecioLote(p) { return this.calcularPrecioUnitario(p) * (Number(p.cantidad) || 1); },
@@ -331,6 +318,144 @@
           get totalGastos() { return this.gastos.reduce((acc, g) => acc + Number(g.monto || 0), 0); },
           get gananciaNeta() { return this.totalVentas - this.totalGastos; },
 
+          // Helpers de Entrega y Maps
+          urlGoogleMaps(direccion) {
+            const q = encodeURIComponent(`${direccion.trim()}, Rosario, Santa Fe, Argentina`);
+            return `https://www.google.com/maps/search/?api=1&query=${q}`;
+          },
+
+          badgeEntregaClase(modalidad) {
+            if (modalidad === 'Envío') return 'bg-amber-950/80 text-crisGold border border-crisGold/40';
+            if (modalidad === 'Retiro en Zona Sur') return 'bg-sky-950/80 text-sky-300 border border-sky-700/50';
+            if (modalidad === 'Retiro en Echesortu') return 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/50';
+            return 'bg-zinc-900/80 text-zinc-300 border border-zinc-700/60';
+          },
+
+          esEntregaConfirmada(p) {
+            return ['Envío', 'Retiro en Echesortu', 'Retiro en Zona Sur'].includes(p.modalidad_entrega);
+          },
+
+          get contadoresPedidos() {
+            const activos = this.pedidos.filter((p) => p.estado !== 'Entregado').length;
+            const confirmados = this.pedidos.filter((p) => {
+              if (!this.esEntregaConfirmada(p)) return false;
+              return this.incluirEntregadosEnConfirmados ? true : p.estado !== 'Entregado';
+            }).length;
+            const aConfirmar = this.pedidos.filter((p) => !p.modalidad_entrega || p.modalidad_entrega === '-').length;
+            const entregados = this.pedidos.filter((p) => p.estado === 'Entregado').length;
+            return {
+              activos,
+              confirmados,
+              a_confirmar: aConfirmar,
+              entregados,
+              todos: this.pedidos.length
+            };
+          },
+
+          get pedidosFiltrados() {
+            if (this.vistaPedidos === 'activos') {
+              return this.pedidos.filter((p) => p.estado !== 'Entregado');
+            }
+            if (this.vistaPedidos === 'confirmados') {
+              return this.pedidos.filter((p) => {
+                if (!this.esEntregaConfirmada(p)) return false;
+                if (!this.incluirEntregadosEnConfirmados && p.estado === 'Entregado') return false;
+                if (this.subFiltroConfirmados !== 'Todos' && p.modalidad_entrega !== this.subFiltroConfirmados) return false;
+                return true;
+              });
+            }
+            if (this.vistaPedidos === 'a_confirmar') {
+              return this.pedidos.filter((p) => !p.modalidad_entrega || p.modalidad_entrega === '-');
+            }
+            if (this.vistaPedidos === 'entregados') {
+              return this.pedidos.filter((p) => p.estado === 'Entregado');
+            }
+            return this.pedidos;
+          },
+
+          cambiarVistaPedidos(vista) {
+            this.vistaPedidos = vista;
+            if (vista === 'entregados') {
+              this.mostrarTotalizador = false;
+            }
+            if (vista !== 'confirmados') {
+              this.subFiltroConfirmados = 'Todos';
+            }
+          },
+
+          // Renglones de Prendas
+          crearItemVacio() {
+            return { prenda: 'Remeras Adulto', color: 'Negro', talle: 'L', cantidad: 1 };
+          },
+
+          agregarItemPedido() {
+            this.nuevo.items.push(this.crearItemVacio());
+          },
+
+          quitarItemPedido(idx) {
+            this.nuevo.items.splice(idx, 1);
+          },
+
+          onCambiarPrendaItem(item) {
+            const cols = this.coloresPorPrenda(item.prenda);
+            if (!cols.some((c) => c.nombre === item.color)) {
+              item.color = cols[0].nombre;
+            }
+            const talles = this.tallesDisponibles(item.prenda);
+            if (!talles.includes(item.talle)) {
+              item.talle = talles[0];
+            }
+          },
+
+          totalPrendasPedido(p) {
+            if (!Array.isArray(p.items)) return 0;
+            return p.items.reduce((sum, it) => sum + (Number(it.cantidad) || 0), 0);
+          },
+
+          // Totalizador de Prendas (solo activos no entregados)
+          get totalizadorPrendas() {
+            const pedidosActivos = this.pedidos.filter((p) => p.estado !== 'Entregado');
+            const mapa = new Map();
+            let totalUnidades = 0;
+
+            for (const p of pedidosActivos) {
+              if (!Array.isArray(p.items)) continue;
+              for (const it of p.items) {
+                const cant = Number(it.cantidad) || 0;
+                if (cant <= 0) continue;
+                totalUnidades += cant;
+                const prenda = String(it.prenda || 'Remeras Adulto').trim();
+                const color = String(it.color || 'Negro').trim();
+                const talle = String(it.talle || 'L').trim();
+                const key = `${this.normalizarNombrePrenda(prenda)}||${color.toLowerCase()}||${talle.toLowerCase()}`;
+                const actual = mapa.get(key) || { prenda, color, talle, cantidad: 0 };
+                actual.cantidad += cant;
+                mapa.set(key, actual);
+              }
+            }
+
+            const filas = Array.from(mapa.values())
+              .sort((a, b) => a.prenda.localeCompare(b.prenda) || a.color.localeCompare(b.color) || a.talle.localeCompare(b.talle));
+
+            return { filas, totalUnidades, cantidadPedidos: pedidosActivos.length };
+          },
+
+          async copiarListaPrendas() {
+            const t = this.totalizadorPrendas;
+            if (!t.filas.length) return;
+            const lineas = [
+              `👕 Prendas activas — ${t.totalUnidades} un. en ${t.cantidadPedidos} pedidos:`,
+              ...t.filas.map((f) => `• ${f.cantidad}x ${f.prenda} · ${f.color} · Talle ${f.talle}`)
+            ];
+            try {
+              await navigator.clipboard.writeText(lineas.join('\n'));
+              this.mensaje = "Lista de prendas copiada.";
+              setTimeout(() => (this.mensaje = ""), 3000);
+            } catch (e) {
+              alert("No se pudo copiar automáticamente.");
+            }
+          },
+
           async guardarCambios() {
             try {
               for (let p of this.productos) {
@@ -343,20 +468,76 @@
             } catch (e) { alert("Error al guardar precios."); }
           },
 
-          abrirCrearPedido() { this.modoEdicionPedido = false; this.nuevo = { cliente_id: "", detalle: "", seña: 0, total: 0, etiqueta: "General", link_carpeta: "" }; this.abrirModalPedido = true; },
-          prepararEdicionPedido(p) { this.modoEdicionPedido = true; this.pedidoIdEditando = p.id; this.nuevo = { cliente_id: p.cliente_id || "", detalle: p.detalle, seña: p.seña, total: p.total, etiqueta: p.etiqueta, link_carpeta: p.link_carpeta || "" }; this.abrirModalPedido = true; },
-          
+          abrirCrearPedido() {
+            this.modoEdicionPedido = false;
+            this.nuevo = {
+              cliente_id: "",
+              detalle: "",
+              seña: 0,
+              total: 0,
+              etiqueta: "General",
+              link_carpeta: "",
+              modalidad_entrega: "-",
+              direccion_envio: "",
+              lienzo_ok: false,
+              items: [this.crearItemVacio()]
+            };
+            this.abrirModalPedido = true;
+          },
+
+          prepararEdicionPedido(p) {
+            this.modoEdicionPedido = true;
+            this.pedidoIdEditando = p.id;
+            this.nuevo = {
+              cliente_id: p.cliente_id || "",
+              detalle: p.detalle,
+              seña: p.seña,
+              total: p.total,
+              etiqueta: p.etiqueta,
+              link_carpeta: p.link_carpeta || "",
+              modalidad_entrega: p.modalidad_entrega || "-",
+              direccion_envio: p.direccion_envio || "",
+              lienzo_ok: Boolean(p.lienzo_ok),
+              items: Array.isArray(p.items) ? p.items.map((it) => ({ ...it })) : []
+            };
+            this.abrirModalPedido = true;
+          },
+
           async guardarPedido() {
-            let payload = { cliente_id: this.nuevo.cliente_id || null, detalle: this.nuevo.detalle, seña: Number(this.nuevo.seña) || 0, total: Number(this.nuevo.total) || 0, etiqueta: this.nuevo.etiqueta || 'General', link_carpeta: this.nuevo.link_carpeta.trim() || null };
+            const itemsLimpios = (this.nuevo.items || [])
+              .filter((it) => (Number(it.cantidad) || 0) > 0)
+              .map((it) => ({
+                prenda: String(it.prenda || 'Remeras Adulto').trim(),
+                color: String(it.color || 'Negro').trim(),
+                talle: String(it.talle || 'L').trim(),
+                cantidad: Number(it.cantidad) || 1
+              }));
+
+            const modalidad = this.nuevo.modalidad_entrega || '-';
+            const payload = {
+              cliente_id: this.nuevo.cliente_id || null,
+              detalle: this.nuevo.detalle,
+              seña: Number(this.nuevo.seña) || 0,
+              total: Number(this.nuevo.total) || 0,
+              etiqueta: this.nuevo.etiqueta || 'General',
+              link_carpeta: (this.nuevo.link_carpeta || '').trim() || null,
+              modalidad_entrega: modalidad,
+              direccion_envio: modalidad === 'Envío' ? (this.nuevo.direccion_envio || '').trim() || null : null,
+              lienzo_ok: Boolean(this.nuevo.lienzo_ok),
+              items: itemsLimpios
+            };
+
             if (this.modoEdicionPedido) {
               await supabaseClient.from("pedidos").update(payload).eq("id", this.pedidoIdEditando);
             } else {
               payload.estado = 'Pendiente';
+              payload.stock_descontado = false;
               await supabaseClient.from("pedidos").insert([payload]);
             }
             this.abrirModalPedido = false;
             await this.cargarPedidos();
           },
+
           async eliminarPedido(id) { if (confirm("¿Eliminar pedido?")) { await supabaseClient.from("pedidos").delete().eq("id", id); await this.cargarPedidos(); } },
 
           abrirCrearCliente() { this.modoEdicionCliente = false; this.nuevoCliente = { nombre: "", telefono: "", email: "", localidad: "Rosario", zona: "", notas: "" }; this.abrirModalCliente = true; },
@@ -365,7 +546,7 @@
             if (this.modoEdicionCliente) {
               await supabaseClient.from("clientes").update(this.nuevoCliente).eq("id", this.clienteIdEditando);
             } else {
-              let { data } = await supabaseClient.from("clientes").insert([this.nuevoCliente]).select();
+              const { data } = await supabaseClient.from("clientes").insert([this.nuevoCliente]).select();
               if (data) this.nuevo.cliente_id = data[0].id;
             }
             this.abrirModalCliente = false;
@@ -384,7 +565,13 @@
           abrirCrearStock() { this.modoEdicionStock = false; this.nuevoItemStock = { item: "", categoria: "Prendas", stock_actual: 0, unidad: "Unidades", stock_minimo: 2 }; this.abrirModalStock = true; },
           prepararEdicionStock(i) { this.modoEdicionStock = true; this.stockIdEditando = i.id; this.nuevoItemStock = { ...i }; this.abrirModalStock = true; },
           async guardarStockItem() {
-            let payload = { item: this.nuevoItemStock.item, categoria: this.nuevoItemStock.categoria, stock_actual: Number(this.nuevoItemStock.stock_actual) || 0, unidad: this.nuevoItemStock.unidad, stock_minimo: Number(this.nuevoItemStock.stock_minimo) || 2 };
+            const payload = {
+              item: this.nuevoItemStock.item,
+              categoria: this.nuevoItemStock.categoria,
+              stock_actual: Number(this.nuevoItemStock.stock_actual) || 0,
+              unidad: this.nuevoItemStock.unidad,
+              stock_minimo: Number(this.nuevoItemStock.stock_minimo) || 2
+            };
             if (this.modoEdicionStock) {
               await supabaseClient.from("inventario").update(payload).eq("id", this.stockIdEditando);
             } else {
@@ -394,12 +581,46 @@
             await this.cargarInventario();
           },
           async ajustarStockRapido(i, delta) {
-            let nv = Math.max(0, Number(i.stock_actual) + delta);
+            const nv = Math.max(0, Number(i.stock_actual) + delta);
             i.stock_actual = nv;
             await supabaseClient.from("inventario").update({ stock_actual: nv }).eq("id", i.id);
           },
           async eliminarItemStock(id) { await supabaseClient.from("inventario").delete().eq("id", id); await this.cargarInventario(); },
-          async actualizarEstado(p) { await supabaseClient.from("pedidos").update({ estado: p.estado }).eq("id", p.id); }
+
+          async actualizarEstado(p) {
+            if (!p || !p.id) return;
+            if (this._actualizandoEstadoId === p.id) return;
+            this._actualizandoEstadoId = p.id;
+            try {
+              const estadoNuevo = p.estado;
+              const { data, error } = await supabaseClient
+                .from("pedidos")
+                .update({ estado: estadoNuevo })
+                .eq("id", p.id)
+                .select("id, estado");
+
+              if (error || !data || data.length === 0) {
+                console.error("Error/0 filas en actualizarEstado:", error || data);
+                alert(error ? "Error Supabase: " + error.message : "0 filas actualizadas (revisá RLS).");
+                await this.cargarPedidos();
+                return;
+              }
+              p.estado = data[0].estado;
+            } finally {
+              this._actualizandoEstadoId = null;
+            }
+          },
+
+          async actualizarEntrega(p) {
+            const modalidad = p.modalidad_entrega || '-';
+            const direccion = modalidad === 'Envío' ? (p.direccion_envio || '').trim() || null : null;
+            p.direccion_envio = direccion || '';
+            await supabaseClient.from("pedidos").update({ modalidad_entrega: modalidad, direccion_envio: direccion }).eq("id", p.id);
+          },
+
+          async actualizarLienzoOk(p) {
+            await supabaseClient.from("pedidos").update({ lienzo_ok: Boolean(p.lienzo_ok) }).eq("id", p.id);
+          }
         };
       }
     </script>
@@ -409,7 +630,7 @@
   <body class="bg-crisDark text-crisAccent min-h-screen font-sans antialiased selection:bg-crisGold selection:text-crisDark" x-data="masterApp()">
 
     <div class="max-w-4xl mx-auto px-4 py-6">
-      
+
       <!-- HEADER PRINCIPAL -->
       <header class="flex flex-col sm:flex-row justify-between items-center mb-6 border-b border-emerald-900/50 pb-6 gap-4">
         <div class="flex items-center gap-3">
@@ -424,14 +645,9 @@
 
         <div class="flex items-center gap-3 w-full sm:w-auto justify-end">
           <template x-if="!sesionIniciada">
-            <div class="flex items-center gap-2">
-              <button @click="seccionActiva = 'customizador'" :class="seccionActiva === 'customizador' ? 'bg-crisGold text-crisDark font-bold' : 'bg-crisCard text-emerald-200'" class="px-4 py-2 rounded-xl text-xs transition shadow">
-                🎨 Armá tu Diseño
-              </button>
-              <button @click="abrirModalLogin = true" class="bg-emerald-900/60 hover:bg-emerald-900 text-emerald-200 border border-emerald-700 px-3 py-2 rounded-xl text-xs font-bold transition shadow">
-                🔑 Acceso Taller
-              </button>
-            </div>
+            <button @click="abrirModalLogin = true" class="bg-emerald-900/60 hover:bg-emerald-900 text-emerald-200 border border-emerald-700 px-3 py-2 rounded-xl text-xs font-bold transition shadow">
+              🔑 Acceso Taller
+            </button>
           </template>
 
           <template x-if="sesionIniciada">
@@ -447,10 +663,19 @@
         </div>
       </header>
 
+      <!-- PANTALLA PÚBLICA / SIN LOGIN -->
+      <div x-show="!sesionIniciada" class="bg-crisCard border border-emerald-900/50 rounded-3xl p-8 sm:p-12 shadow-2xl text-center max-w-lg mx-auto mt-8">
+        <img src="logo.svg" alt="Cris Estampa" class="w-16 h-16 mx-auto mb-4 rounded-2xl object-contain bg-crisAccent/10 p-1.5" />
+        <h2 class="text-2xl font-black text-white mb-2">CRIS <span class="text-crisGold font-medium">estampa</span></h2>
+        <p class="text-sm text-emerald-200/80 mb-6">Panel de gestión del taller. Iniciá sesión para acceder a precios, pedidos, clientes, finanzas y stock.</p>
+        <button @click="abrirModalLogin = true" class="bg-crisGold hover:bg-[#c29263] text-crisDark px-6 py-2.5 rounded-xl text-xs font-bold transition shadow">
+          🔑 Acceso Taller
+        </button>
+      </div>
+
       <!-- BARRA DE PESTAÑAS (ADMIN) -->
       <template x-if="sesionIniciada">
         <div class="flex bg-crisCard p-1.5 rounded-2xl border border-emerald-900/60 mb-6 shadow-xl overflow-x-auto">
-          <button @click="seccionActiva = 'customizador'" :class="seccionActiva === 'customizador' ? 'bg-crisDark text-crisGold shadow-md font-bold' : 'text-emerald-300/70 hover:text-white'" class="flex-1 py-2 px-2 rounded-xl text-xs transition text-center uppercase whitespace-nowrap">🎨 Customizador</button>
           <button @click="seccionActiva = 'calculadora'" :class="seccionActiva === 'calculadora' ? 'bg-crisDark text-crisGold shadow-md font-bold' : 'text-emerald-300/70 hover:text-white'" class="flex-1 py-2 px-2 rounded-xl text-xs transition text-center uppercase whitespace-nowrap">🧮 Precios</button>
           <button @click="seccionActiva = 'pedidos'" :class="seccionActiva === 'pedidos' ? 'bg-crisDark text-crisGold shadow-md font-bold' : 'text-emerald-300/70 hover:text-white'" class="flex-1 py-2 px-2 rounded-xl text-xs transition text-center uppercase whitespace-nowrap">📦 Pedidos</button>
           <button @click="seccionActiva = 'clientes'" :class="seccionActiva === 'clientes' ? 'bg-crisDark text-crisGold shadow-md font-bold' : 'text-emerald-300/70 hover:text-white'" class="flex-1 py-2 px-2 rounded-xl text-xs transition text-center uppercase whitespace-nowrap">📇 Clientes</button>
@@ -462,255 +687,13 @@
       <!-- MENSAJE FLOTANTE -->
       <div x-show="mensaje" x-transition class="mb-6 p-4 bg-emerald-900/90 border border-emerald-500/40 text-emerald-200 text-sm rounded-2xl text-center shadow-xl" x-text="mensaje"></div>
 
-      <!-- ================= SECCIÓN 0: CUSTOMIZADOR PÚBLICO ================= -->
-      <div x-show="seccionActiva === 'customizador'" class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        
-        <!-- Columna Izquierda: Visualizador Real con Mockup Dinámico -->
-        <div class="bg-gradient-to-b from-[#1E382E] to-[#122A21] border border-emerald-900/50 rounded-3xl p-6 shadow-2xl flex flex-col items-center justify-center relative min-h-[440px]">
-          
-          <!-- Selector de Vista (Frente / Dorso) en la parte superior -->
-          <div class="absolute top-4 left-4 right-4 flex justify-between items-center px-2 z-30">
-            <span class="text-[10px] uppercase font-bold tracking-wider bg-crisDark text-crisGold px-3 py-1 rounded-xl border border-emerald-800 shadow-md" x-text="tipoPrenda + ' (' + colorPrenda + ')'"></span>
-            
-            <div class="flex bg-crisDark/90 p-1 rounded-xl border border-emerald-800/80 shadow-md">
-              <button @click="vistaPrevisualizacion = 'frente'" :class="vistaPrevisualizacion === 'frente' ? 'bg-crisGold text-crisDark font-bold' : 'text-emerald-300/70'" class="px-3 py-1 rounded-lg text-[10px] uppercase transition">Frente</button>
-              <button @click="vistaPrevisualizacion = 'dorso'" :class="vistaPrevisualizacion === 'dorso' ? 'bg-crisGold text-crisDark font-bold' : 'text-emerald-300/70'" class="px-3 py-1 rounded-lg text-[10px] uppercase transition">Dorso</button>
-            </div>
-          </div>
-          
-          <!-- Contenedor del Mockup -->
-          <div class="w-64 h-80 relative flex items-center justify-center mt-12 shadow-2xl rounded-2xl overflow-hidden border-2 border-emerald-600/40 bg-[#0b1712]">
-            
-            <!-- OPCIÓN A: Si es Bolsa Tote Bag -> Mockup Vectorial Dinámico -->
-            <template x-if="tipoPrenda === 'Bolsas Tote Bags'">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 600" style="width: 100%; height: 100%; position: absolute; inset: 0;" class="z-10 pointer-events-none drop-shadow-2xl">
-                <defs>
-                  <filter id="shadowTote" x="-10%" y="-10%" width="120%" height="120%">
-                    <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#000000" flood-opacity="0.4"/>
-                  </filter>
-                  <linearGradient id="lightingTote" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#ffffff" stop-opacity="0.25"/>
-                    <stop offset="50%" stop-color="#000000" stop-opacity="0.05"/>
-                    <stop offset="100%" stop-color="#000000" stop-opacity="0.45"/>
-                  </linearGradient>
-                </defs>
-
-                <g filter="url(#shadowTote)">
-                  <!-- Manijas de la bolsa -->
-                  <path d="M 180 180 C 180 60, 220 30, 250 30 C 280 30, 320 60, 320 180" fill="none" stroke="#d4d4d4" stroke-width="18" stroke-linecap="round"/>
-                  <path d="M 195 180 C 195 80, 225 50, 250 50 C 275 50, 305 80, 305 180" fill="none" stroke="#9ca3af" stroke-width="6" stroke-linecap="round"/>
-
-                  <!-- Cuerpo de la Tote Bag (Toma el color seleccionado dinámicamente) -->
-                  <path d="M 120 180 L 380 180 Q 390 180 390 190 L 380 550 Q 380 570 360 570 L 140 570 Q 120 570 120 550 L 110 190 Q 110 180 120 180 Z" 
-                        :fill="colorHex" 
-                        stroke="rgba(255,255,255,0.3)" 
-                        stroke-width="3" 
-                        stroke-linejoin="round" />
-
-                  <!-- Capa de volumen e iluminación -->
-                  <path d="M 120 180 L 380 180 Q 390 180 390 190 L 380 550 Q 380 570 360 570 L 140 570 Q 120 570 120 550 L 110 190 Q 110 180 120 180 Z" 
-                        fill="url(#lightingTote)" 
-                        style="mix-blend-mode: overlay;" />
-
-                  <!-- Costuras superiores de refuerzo -->
-                  <rect x="120" y="185" width="260" height="20" fill="none" stroke="rgba(0,0,0,0.15)" stroke-width="2" rx="4"/>
-                </g>
-              </svg>
-            </template>
-
-            <!-- OPCIÓN B: Para Remeras y demás prendas -> SVG Vectorial Fotorrealista -->
-            <template x-if="tipoPrenda !== 'Bolsas Tote Bags'">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 650" style="width: 100%; height: 100%; position: absolute; inset: 0;" class="z-10 pointer-events-none drop-shadow-2xl">
-                <defs>
-                  <linearGradient id="lighting" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#ffffff" stop-opacity="0.3"/>
-                    <stop offset="50%" stop-color="#000000" stop-opacity="0.1"/>
-                    <stop offset="100%" stop-color="#000000" stop-opacity="0.6"/>
-                  </linearGradient>
-                </defs>
-
-                <!-- Silueta base de la remera -->
-                <path d="M 175 45 Q 250 72 300 72 Q 350 72 425 45 L 485 85 L 545 175 Q 495 195 470 235 L 470 580 Q 470 605 445 605 L 155 605 Q 130 605 130 580 L 130 235 Q 105 195 55 175 L 115 85 Z" 
-                      :fill="colorHex" 
-                      stroke="#ffffff" 
-                      stroke-width="4" 
-                      stroke-linejoin="round" />
-
-                <!-- Capa de iluminación y volumen -->
-                <path d="M 175 45 Q 250 72 300 72 Q 350 72 425 45 L 485 85 L 545 175 Q 495 195 470 235 L 470 580 Q 470 605 445 605 L 155 605 Q 130 605 130 580 L 130 235 Q 105 195 55 175 L 115 85 Z" 
-                      fill="url(#lighting)" 
-                      style="mix-blend-mode: overlay;" />
-
-                <!-- Cuello FRENTE -->
-                <path x-show="vistaPrevisualizacion === 'frente'" d="M 175 45 Q 250 135 300 135 Q 350 135 425 45" fill="none" stroke="#ffffff" stroke-width="4" />
-                <!-- Cuello DORSO -->
-                <path x-show="vistaPrevisualizacion === 'dorso'" d="M 175 45 Q 250 85 300 85 Q 350 85 425 45" fill="none" stroke="#ffffff" stroke-width="4" />
-              </svg>
-            </template>
-
-            <!-- VISTA FRENTE (Estampa) -->
-            <div x-show="vistaPrevisualizacion === 'frente'" class="absolute w-32 h-36 flex items-center justify-center overflow-hidden z-20" style="top: 42%;">
-              <template x-if="!imagenFrente">
-                <span class="text-[10px] font-bold text-center px-2 py-1 text-emerald-200 bg-black/80 rounded-lg border border-emerald-500/40 shadow">Sin estampa (Frente)</span>
-              </template>
-              <template x-if="imagenFrente">
-                <img :src="imagenFrente" alt="Diseño Frente" class="object-contain drop-shadow-2xl" :style="'width: ' + ((anchoFrenteCm / 32) * 100) + '%; transform: translate(' + posicionXFrente + 'px, ' + posicionYFrente + 'px);'" />
-              </template>
-            </div>
-
-            <!-- VISTA DORSO (Estampa) -->
-            <div x-show="vistaPrevisualizacion === 'dorso'" class="absolute w-32 h-36 flex items-center justify-center overflow-hidden z-20" style="top: 42%;">
-              <template x-if="!imagenDorso">
-                <span class="text-[10px] font-bold text-center px-2 py-1 text-emerald-200 bg-black/80 rounded-lg border border-emerald-500/40 shadow">Sin estampa (Dorso)</span>
-              </template>
-              <template x-if="imagenDorso">
-                <img :src="imagenDorso" alt="Diseño Dorso" class="object-contain drop-shadow-2xl" :style="'width: ' + ((anchoDorsoCm / 32) * 100) + '%; transform: translate(' + posicionXDorso + 'px, ' + posicionYDorso + 'px);'" />
-              </template>
-            </div>
-            
-          </div>
-          <span class="text-[10px] mt-3 font-semibold uppercase tracking-widest text-emerald-300/80" x-text="'Vista: ' + vistaPrevisualizacion.toUpperCase()"></span>
-          <p class="text-[11px] text-emerald-300/60 mt-1 text-center">Mockup dinámico configurado correctamente.</p>
-        </div>
-
-        <!-- Columna Derecha: Controles del Customizador -->
-        <div class="bg-crisCard border border-emerald-900/40 rounded-3xl p-6 shadow-2xl space-y-4 text-xs">
-          <h2 class="text-base font-black text-white border-b border-emerald-900/40 pb-2">Armá tu Indumentaria</h2>
-
-          <!-- 1. Tipo de Prenda -->
-          <div>
-            <label class="block text-emerald-300/80 mb-1 font-semibold">1. Elegí la prenda o producto</label>
-            <select x-model="tipoPrenda" @change="actualizarTipoPrenda()" class="w-full bg-crisDark border border-emerald-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-crisGold">
-              <option value="Remeras Adulto">Remeras Adulto (S al XXL)</option>
-              <option value="Remeras Niños">Remeras Niños (Talles 4 al 16)</option>
-              <option value="Musculosas">Musculosas (S al XXL)</option>
-              <option value="Buzo Cuello Redondo">Buzo Cuello Redondo (S al XXL)</option>
-              <option value="Buzo Canguro">Buzo Canguro (S al XXL)</option>
-              <option value="Bolsas Tote Bags">Bolsas Tote Bags (Fuera de indumentaria)</option>
-            </select>
-          </div>
-
-          <!-- 2. Colores Restringidos por Catálogo Real -->
-          <div>
-            <label class="block text-emerald-300/80 mb-1.5 font-semibold">2. Color disponible en catálogo</label>
-            <div class="flex flex-wrap gap-2 max-h-28 overflow-y-auto p-1 bg-crisDark/40 rounded-xl border border-emerald-900/50">
-              <template x-for="c in coloresPorPrenda()">
-                <button type="button" @click="seleccionarColor(c)" 
-                  class="w-8 h-8 rounded-full border-2 transition shadow-md flex items-center justify-center relative group"
-                  :class="colorPrenda === c.nombre ? 'border-crisGold scale-110 ring-2 ring-crisGold/50' : 'border-black/30 opacity-90'"
-                  :style="'background-color: ' + c.hex" :title="c.nombre">
-                </button>
-              </template>
-            </div>
-            <p class="text-[11px] text-crisGold mt-1 font-medium" x-text="'Color seleccionado: ' + colorPrenda"></p>
-          </div>
-
-          <!-- 3. Talle -->
-          <div>
-            <label class="block text-emerald-300/80 mb-1 font-semibold">3. Talle</label>
-            <div class="flex flex-wrap gap-2">
-              <template x-for="t in tallesDisponibles()">
-                <button type="button" @click="talleSeleccionado = t"
-                  :class="talleSeleccionado === t ? 'bg-crisGold text-crisDark font-bold' : 'bg-crisDark text-emerald-200 border border-emerald-800'"
-                  class="px-3 h-9 rounded-xl text-xs transition" x-text="t">
-                </button>
-              </template>
-            </div>
-          </div>
-
-          <!-- 4. Subir y Configurar Diseños (Frente y Dorso en cm) -->
-          <div class="space-y-3 p-3 bg-crisDark/50 border border-emerald-900/60 rounded-2xl">
-            <label class="block text-emerald-300/90 font-bold text-sm">4. Diseños y Medidas (en cm)</label>
-            
-            <!-- Configuración Frente -->
-            <div class="border-b border-emerald-900/60 pb-3">
-              <span class="text-crisGold font-bold block mb-1">Frente de la prenda</span>
-              <input type="file" accept="image/*" @change="cargarImagenFrente" class="w-full bg-crisDark border border-emerald-800 rounded-xl px-2 py-1.5 text-emerald-200 text-[11px] file:mr-2 file:py-0.5 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-bold file:bg-crisGold file:text-crisDark cursor-pointer mb-2" />
-              <template x-if="imagenFrente">
-                <div class="space-y-2 mt-1">
-                  <div>
-                    <div class="flex justify-between text-[10px] text-emerald-300/70 mb-0.5">
-                      <span>Ancho de estampa:</span>
-                      <strong class="text-white" x-text="anchoFrenteCm + ' cm'"></strong>
-                    </div>
-                    <input type="range" min="8" max="32" x-model.number="anchoFrenteCm" class="w-full accent-crisGold cursor-pointer" />
-                    <div class="flex justify-between text-[9px] text-emerald-300/50">
-                      <span>8 cm (Logo pecho)</span>
-                      <span>32 cm (Grande)</span>
-                    </div>
-                  </div>
-                  <div class="grid grid-cols-2 gap-2 pt-1">
-                    <div>
-                      <span class="text-[10px] text-emerald-300/70">Mover X: <strong x-text="posicionXFrente + 'px'"></strong></span>
-                      <input type="range" min="-30" max="30" x-model.number="posicionXFrente" class="w-full accent-crisGold cursor-pointer" />
-                    </div>
-                    <div>
-                      <span class="text-[10px] text-emerald-300/70">Mover Y: <strong x-text="posicionYFrente + 'px'"></strong></span>
-                      <input type="range" min="-30" max="30" x-model.number="posicionYFrente" class="w-full accent-crisGold cursor-pointer" />
-                    </div>
-                  </div>
-                </div>
-              </template>
-            </div>
-
-            <!-- Configuración Dorso -->
-            <div>
-              <span class="text-crisGold font-bold block mb-1">Dorso / Espalda</span>
-              <input type="file" accept="image/*" @change="cargarImagenDorso" class="w-full bg-crisDark border border-emerald-800 rounded-xl px-2 py-1.5 text-emerald-200 text-[11px] file:mr-2 file:py-0.5 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-bold file:bg-crisGold file:text-crisDark cursor-pointer mb-2" />
-              <template x-if="imagenDorso">
-                <div class="space-y-2 mt-1">
-                  <div>
-                    <div class="flex justify-between text-[10px] text-emerald-300/70 mb-0.5">
-                      <span>Ancho de estampa:</span>
-                      <strong class="text-white" x-text="anchoDorsoCm + ' cm'"></strong>
-                    </div>
-                    <input type="range" min="8" max="32" x-model.number="anchoDorsoCm" class="w-full accent-crisGold cursor-pointer" />
-                    <div class="flex justify-between text-[9px] text-emerald-300/50">
-                      <span>8 cm (Logo espalda)</span>
-                      <span>32 cm (Grande)</span>
-                    </div>
-                  </div>
-                  <div class="grid grid-cols-2 gap-2 pt-1">
-                    <div>
-                      <span class="text-[10px] text-emerald-300/70">Mover X: <strong x-text="posicionXDorso + 'px'"></strong></span>
-                      <input type="range" min="-30" max="30" x-model.number="posicionXDorso" class="w-full accent-crisGold cursor-pointer" />
-                    </div>
-                    <div>
-                      <span class="text-[10px] text-emerald-300/70">Mover Y: <strong x-text="posicionYDorso + 'px'"></strong></span>
-                      <input type="range" min="-30" max="30" x-model.number="posicionYDorso" class="w-full accent-crisGold cursor-pointer" />
-                    </div>
-                  </div>
-                </div>
-              </template>
-            </div>
-          </div>
-
-          <!-- 5. Observaciones -->
-          <div>
-            <label class="block text-emerald-300/80 mb-1 font-semibold">5. Observaciones / Dudas</label>
-            <textarea x-model="observacionesDiseño" rows="2" placeholder="Ej: Ubicación exacta de las estampas..." class="w-full bg-crisDark border border-emerald-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-crisGold"></textarea>
-          </div>
-
-          <!-- Botón Enviar a WhatsApp con aviso de imagen -->
-          <div class="pt-2">
-            <button @click="enviarPedidoWhatsApp()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white py-3 rounded-xl font-bold text-sm transition shadow-lg flex items-center justify-center gap-2">
-              <span>Enviar Diseño por WhatsApp</span>
-            </button>
-            <p class="text-[10px] text-emerald-300/70 text-center mt-2">💡 Al abrirse WhatsApp, podés adjuntar la captura de tu diseño para que Cris lo vea.</p>
-          </div>
-
-        </div>
-      </div>
-
-      <!-- ================= SECCIÓN 1: CALCULADORA (Con Ganancia Unitaria y Lote) ================= -->
-      <div x-show="seccionActiva === 'calculadora'" style="display: none;" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <!-- ================= SECCIÓN 1: CALCULADORA ================= -->
+      <div x-show="sesionIniciada && seccionActiva === 'calculadora'" style="display: none;" class="grid grid-cols-1 md:grid-cols-2 gap-6">
         <template x-for="(prod, index) in productos" :key="prod.id">
           <div class="bg-crisCard border border-emerald-900/40 rounded-3xl p-6 shadow-2xl flex flex-col justify-between">
             <div>
               <div class="flex justify-between items-center mb-4 border-b border-emerald-900/40 pb-2">
                 <h2 class="text-lg font-bold text-white" x-text="prod.nombre"></h2>
-                
-                <!-- Selector de Cantidad en Calculadora -->
                 <div class="flex items-center gap-2 bg-crisDark px-2.5 py-1 rounded-xl border border-emerald-800 text-xs">
                   <span class="text-emerald-300/70 font-semibold">Cant:</span>
                   <button type="button" @click="prod.cantidad = Math.max(1, (prod.cantidad || 1) - 1)" class="text-crisGold font-bold px-1.5">-</button>
@@ -728,7 +711,6 @@
             </div>
 
             <div class="mt-6 pt-4 border-t border-emerald-900/40 space-y-3">
-              <!-- Fila de valores unitarios (Costo, Ganancia y Precio) -->
               <div class="grid grid-cols-3 gap-2 text-xs text-emerald-300/80 bg-crisDark/30 p-2.5 rounded-xl border border-emerald-900/40">
                 <div>
                   <span class="block text-[10px] text-emerald-300/60">Costo Unit.:</span>
@@ -744,7 +726,6 @@
                 </div>
               </div>
 
-              <!-- Caja inferior de totales por lote -->
               <div class="grid grid-cols-3 gap-2 items-center bg-crisDark/60 p-3 rounded-2xl border border-emerald-800/50">
                 <div>
                   <p class="text-[9px] uppercase text-emerald-300/60 font-semibold" x-text="'Costo (' + prod.cantidad + ' un.)'"></p>
@@ -768,31 +749,168 @@
       </div>
 
       <!-- ================= SECCIÓN 2: PEDIDOS ================= -->
-      <div x-show="seccionActiva === 'pedidos'" style="display: none;">
-        <div class="flex justify-between items-center mb-6">
+      <div x-show="sesionIniciada && seccionActiva === 'pedidos'" style="display: none;">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-3">
           <h2 class="text-xl font-black text-white">Seguimiento de Pedidos</h2>
-          <button @click="abrirCrearPedido()" class="bg-crisGold text-crisDark px-4 py-2 rounded-xl text-sm font-bold shadow">+ Nuevo Pedido</button>
+          <div class="flex flex-wrap gap-2">
+            <button @click="mostrarTotalizador = !mostrarTotalizador" class="bg-crisCard hover:bg-emerald-900/70 text-emerald-200 border border-emerald-800 px-3 py-2 rounded-xl text-xs font-bold transition" x-text="mostrarTotalizador ? 'Ocultar Totalizador' : 'Ver Totalizador Prendas'"></button>
+            <button @click="abrirCrearPedido()" class="bg-crisGold text-crisDark px-4 py-2 rounded-xl text-sm font-bold shadow">+ Nuevo Pedido</button>
+          </div>
         </div>
+
+        <!-- TOTALIZADOR DE PRENDAS ACTIVAS (SIN DTF) -->
+        <div x-show="mostrarTotalizador" class="bg-crisCard border border-emerald-800/60 rounded-3xl p-5 shadow-2xl mb-6 space-y-4">
+          <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-emerald-900/50 pb-3">
+            <div>
+              <h3 class="text-sm font-black text-white uppercase tracking-wide">Totalizador de Prendas (Activos)</h3>
+              <p class="text-xs text-emerald-300/70" x-text="totalizadorPrendas.totalUnidades + ' prendas en ' + totalizadorPrendas.cantidadPedidos + ' pedidos'"></p>
+            </div>
+            <button @click="copiarListaPrendas()" class="bg-emerald-900 hover:bg-emerald-800 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition">Copiar Lista</button>
+          </div>
+
+          <template x-if="totalizadorPrendas.filas.length === 0">
+            <p class="text-xs text-emerald-300/60 py-2">No hay renglones cargados en pedidos activos. Usá "+ Agregar renglón" al crear o editar un pedido.</p>
+          </template>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <template x-for="fila in totalizadorPrendas.filas" :key="fila.prenda + fila.color + fila.talle">
+              <div class="bg-crisDark/70 border border-emerald-900/60 rounded-2xl p-3 flex justify-between items-center text-xs">
+                <div>
+                  <p class="font-bold text-white" x-text="fila.prenda"></p>
+                  <p class="text-emerald-300/80" x-text="fila.color + ' · Talle ' + fila.talle"></p>
+                </div>
+                <span class="text-lg font-black text-crisGold bg-crisCard px-3 py-1 rounded-xl border border-emerald-800/60" x-text="fila.cantidad"></span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- VISTAS DE PEDIDOS ("Todos" al final) -->
+        <div class="flex flex-wrap gap-2 mb-3 text-xs">
+          <button @click="cambiarVistaPedidos('activos')"
+            :class="vistaPedidos === 'activos' ? 'bg-crisGold text-crisDark font-bold shadow' : 'bg-crisCard text-emerald-200 border border-emerald-900/60 hover:text-white'"
+            class="px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+            <span>Activos</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-black/20 font-bold" x-text="contadoresPedidos.activos"></span>
+          </button>
+
+          <button @click="cambiarVistaPedidos('confirmados')"
+            :class="vistaPedidos === 'confirmados' ? 'bg-crisGold text-crisDark font-bold shadow' : 'bg-crisCard text-emerald-200 border border-emerald-900/60 hover:text-white'"
+            class="px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+            <span>Entrega confirmada</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-black/20 font-bold" x-text="contadoresPedidos.confirmados"></span>
+          </button>
+
+          <button @click="cambiarVistaPedidos('a_confirmar')"
+            :class="vistaPedidos === 'a_confirmar' ? 'bg-crisGold text-crisDark font-bold shadow' : 'bg-crisCard text-emerald-200 border border-emerald-900/60 hover:text-white'"
+            class="px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+            <span>A confirmar</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-black/20 font-bold" x-text="contadoresPedidos.a_confirmar"></span>
+          </button>
+
+          <button @click="cambiarVistaPedidos('entregados')"
+            :class="vistaPedidos === 'entregados' ? 'bg-crisGold text-crisDark font-bold shadow' : 'bg-crisCard text-emerald-200 border border-emerald-900/60 hover:text-white'"
+            class="px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+            <span>Entregados</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-black/20 font-bold" x-text="contadoresPedidos.entregados"></span>
+          </button>
+
+          <button @click="cambiarVistaPedidos('todos')"
+            :class="vistaPedidos === 'todos' ? 'bg-crisGold text-crisDark font-bold shadow' : 'bg-crisCard text-emerald-200 border border-emerald-900/60 hover:text-white'"
+            class="px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+            <span>Todos</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-black/20 font-bold" x-text="contadoresPedidos.todos"></span>
+          </button>
+        </div>
+
+        <!-- SUB-FILTRO SOLO PARA "ENTREGA CONFIRMADA" -->
+        <div x-show="vistaPedidos === 'confirmados'" class="flex flex-wrap items-center justify-between gap-2 mb-5 bg-crisCard/50 border border-emerald-900/50 p-2.5 rounded-2xl text-xs">
+          <div class="flex flex-wrap gap-1.5">
+            <template x-for="opt in ['Todos', 'Retiro en Echesortu', 'Retiro en Zona Sur', 'Envío']" :key="opt">
+              <button @click="subFiltroConfirmados = opt"
+                :class="subFiltroConfirmados === opt ? 'bg-emerald-800 text-white font-bold' : 'bg-crisDark text-emerald-300/80 border border-emerald-900/60 hover:text-white'"
+                class="px-2.5 py-1 rounded-lg transition" x-text="opt"></button>
+            </template>
+          </div>
+          <label class="flex items-center gap-1.5 text-emerald-200 cursor-pointer select-none px-1">
+            <input type="checkbox" x-model="incluirEntregadosEnConfirmados" class="accent-crisGold rounded" />
+            <span>Incluir entregados</span>
+          </label>
+        </div>
+
+        <div x-show="pedidosFiltrados.length === 0" class="bg-crisCard/40 border border-emerald-900/50 rounded-3xl p-8 text-center text-sm text-emerald-300/70 mb-5">
+          No hay pedidos en esta vista por el momento.
+        </div>
+
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          <template x-for="p in pedidos" :key="p.id">
+          <template x-for="p in pedidosFiltrados" :key="p.id">
             <div class="bg-crisCard border border-emerald-900/40 rounded-3xl p-5 shadow-2xl flex flex-col justify-between">
               <div>
-                <div class="flex justify-between items-center mb-3">
+                <div class="flex justify-between items-center mb-2 gap-2">
                   <span class="text-[10px] uppercase font-black bg-crisDark text-crisGold px-2.5 py-1 rounded-xl border border-emerald-800" x-text="p.etiqueta || 'General'"></span>
                   <span class="text-[10px] uppercase font-bold px-2.5 py-1 rounded-full" :class="{'bg-yellow-900/50 text-yellow-300': p.estado === 'Pendiente', 'bg-blue-900/50 text-blue-300': p.estado === 'Diseño', 'bg-purple-900/50 text-purple-300': p.estado === 'Produccion', 'bg-emerald-900/50 text-emerald-300': p.estado === 'Listo', 'bg-gray-800 text-gray-400': p.estado === 'Entregado'}" x-text="p.estado"></span>
                 </div>
-                <div class="mb-4">
+
+                <!-- Modalidad de entrega + Lienzo OK -->
+                <div class="flex items-center justify-between gap-2 mb-3">
+                  <span class="text-[10px] font-bold px-2.5 py-1 rounded-xl" :class="badgeEntregaClase(p.modalidad_entrega)" x-text="p.modalidad_entrega || '-'"></span>
+                  <label class="flex items-center gap-1 text-[10px] text-emerald-200 cursor-pointer select-none">
+                    <input type="checkbox" x-model="p.lienzo_ok" @change="actualizarLienzoOk(p)" class="accent-crisGold rounded" />
+                    <span>Lienzo OK</span>
+                  </label>
+                </div>
+
+                <!-- Dirección si es Envío -->
+                <template x-if="p.modalidad_entrega === 'Envío'">
+                  <div class="mb-3 bg-crisDark/60 border border-crisGold/30 rounded-2xl p-2.5 text-xs">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-amber-200 font-medium break-words" x-text="p.direccion_envio || 'Sin dirección cargada'"></span>
+                      <template x-if="p.direccion_envio">
+                        <a :href="urlGoogleMaps(p.direccion_envio)" target="_blank" class="shrink-0 bg-crisGold text-crisDark px-2 py-1 rounded-lg text-[10px] font-bold">Maps</a>
+                      </template>
+                    </div>
+                  </div>
+                </template>
+
+                <div class="mb-3">
                   <template x-if="p.link_carpeta"><a :href="p.link_carpeta" target="_blank" class="w-full bg-crisDark hover:bg-emerald-950 border border-emerald-800 rounded-2xl py-2 px-3 flex items-center justify-center gap-2 text-xs font-bold text-crisGold">📁 Abrir Carpeta Drive</a></template>
                 </div>
+
                 <div class="mb-4">
                   <h3 class="font-bold text-white text-base" x-text="p.clientes ? p.clientes.nombre : 'Cliente Genérico'"></h3>
-                  <p class="text-xs text-crisGold mb-2" x-text="p.clientes ? (p.clientes.localidad + (p.clientes.zona ? ' (' + p.clientes.zona + ')' : '')) : ''"></p>
+                  <p class="text-xs text-crisGold mb-1.5" x-text="p.clientes ? (p.clientes.localidad + (p.clientes.zona ? ' (' + p.clientes.zona + ')' : '')) : ''"></p>
+
+                  <!-- Renglones estructurados de prendas -->
+                  <template x-if="Array.isArray(p.items) && p.items.length > 0">
+                    <div class="bg-crisDark/50 border border-emerald-900/50 rounded-2xl p-2.5 mb-2 space-y-1 text-xs">
+                      <div class="flex justify-between text-[10px] uppercase font-bold text-crisGold border-b border-emerald-900/50 pb-1">
+                        <span>Prendas del pedido</span>
+                        <span x-text="'Total: ' + totalPrendasPedido(p) + ' un.'"></span>
+                      </div>
+                      <template x-for="(it, idx) in p.items" :key="idx">
+                        <div class="flex justify-between text-emerald-100">
+                          <span x-text="it.prenda + ' · ' + it.color + ' · T.' + it.talle"></span>
+                          <strong class="text-crisGold" x-text="it.cantidad + 'x'"></strong>
+                        </div>
+                      </template>
+                    </div>
+                  </template>
+
                   <p class="text-sm text-emerald-200/80" x-text="p.detalle"></p>
                   <div class="mt-2 text-xs text-emerald-300/70 flex justify-between"><span>Seña: <strong class="text-white" x-text="'$ ' + Number(p.seña || 0).toLocaleString('es-AR')"></strong></span><span>Saldo: <strong class="text-crisGold" x-text="'$ ' + (Number(p.total || 0) - Number(p.seña || 0)).toLocaleString('es-AR')"></strong></span></div>
                 </div>
               </div>
+
               <div class="pt-3 border-t border-emerald-900/40 flex flex-col gap-2 text-xs">
                 <div class="flex justify-between items-center"><span class="text-emerald-300/60">Total: <strong class="text-white" x-text="'$ ' + Number(p.total).toLocaleString('es-AR')"></strong></span><select x-model="p.estado" @change="actualizarEstado(p)" class="bg-crisDark text-emerald-200 border border-emerald-800 rounded-xl px-2 py-1 text-xs"><option value="Pendiente">Pendiente</option><option value="Diseño">Diseño</option><option value="Produccion">Producción</option><option value="Listo">Listo</option><option value="Entregado">Entregado</option></select></div>
+                <div class="flex items-center justify-between gap-2">
+                  <select x-model="p.modalidad_entrega" @change="actualizarEntrega(p)" class="bg-crisDark text-emerald-200 border border-emerald-800 rounded-xl px-2 py-1 text-xs flex-1">
+                    <option value="-">- (Sin coordinar)</option>
+                    <option value="Retiro en Echesortu">Retiro en Echesortu</option>
+                    <option value="Retiro en Zona Sur">Retiro en Zona Sur</option>
+                    <option value="Envío">Envío</option>
+                  </select>
+                </div>
                 <div class="flex justify-end gap-2"><button @click="prepararEdicionPedido(p)" class="text-emerald-300 bg-emerald-950 px-3 py-1 rounded-lg border border-emerald-800">Editar</button><button @click="eliminarPedido(p.id)" class="text-red-300 bg-red-950 px-3 py-1 rounded-lg border border-red-900">Eliminar</button></div>
               </div>
             </div>
@@ -801,7 +919,7 @@
       </div>
 
       <!-- ================= SECCIÓN 3: CLIENTES ================= -->
-      <div x-show="seccionActiva === 'clientes'" style="display: none;">
+      <div x-show="sesionIniciada && seccionActiva === 'clientes'" style="display: none;">
         <div class="flex justify-between items-center mb-6">
           <h2 class="text-xl font-black text-white">Agenda de Clientes</h2>
           <button @click="abrirCrearCliente()" class="bg-crisGold text-crisDark px-4 py-2 rounded-xl text-sm font-bold shadow">+ Nuevo Cliente</button>
@@ -817,7 +935,7 @@
       </div>
 
       <!-- ================= SECCIÓN 4: FINANZAS ================= -->
-      <div x-show="seccionActiva === 'finanzas'" style="display: none;">
+      <div x-show="sesionIniciada && seccionActiva === 'finanzas'" style="display: none;">
         <div class="flex justify-between items-center mb-6">
           <h2 class="text-xl font-black text-white">Finanzas y Caja</h2>
           <button @click="abrirModalGasto = true" class="bg-crisGold text-crisDark px-4 py-2 rounded-xl text-sm font-bold shadow">+ Registrar Gasto</button>
@@ -845,7 +963,7 @@
       </div>
 
       <!-- ================= SECCIÓN 5: STOCK ================= -->
-      <div x-show="seccionActiva === 'stock'" style="display: none;">
+      <div x-show="sesionIniciada && seccionActiva === 'stock'" style="display: none;">
         <div class="flex justify-between items-center mb-6">
           <h2 class="text-xl font-black text-white">Stock e Inventario</h2>
           <button @click="abrirCrearStock()" class="bg-crisGold text-crisDark px-4 py-2 rounded-xl text-sm font-bold shadow">+ Nuevo Item</button>
@@ -880,13 +998,66 @@
         </div>
       </div>
 
-      <!-- MODAL NUEVO PEDIDO -->
+      <!-- MODAL NUEVO / EDITAR PEDIDO -->
       <div x-show="abrirModalPedido" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50" style="display: none;">
-        <div class="bg-crisCard border border-emerald-900 rounded-3xl p-6 w-full max-w-md shadow-2xl" @click.away="abrirModalPedido = false">
+        <div class="bg-crisCard border border-emerald-900 rounded-3xl p-6 w-full max-w-lg shadow-2xl max-h-[90vh] overflow-y-auto" @click.away="abrirModalPedido = false">
           <h3 class="text-lg font-bold text-white mb-4" x-text="modoEdicionPedido ? 'Editar Pedido' : 'Nuevo Pedido'"></h3>
           <form @submit.prevent="guardarPedido()" class="space-y-3 text-xs">
             <div><label class="text-emerald-300">Cliente</label><select x-model="nuevo.cliente_id" required class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white"><option value="">Seleccionar...</option><template x-for="c in clientes" :key="c.id"><option :value="c.id" x-text="c.nombre"></option></template></select></div>
+
+            <!-- Renglones de Prendas -->
+            <div class="bg-crisDark/60 border border-emerald-800/70 rounded-2xl p-3 space-y-2">
+              <div class="flex justify-between items-center">
+                <span class="text-crisGold font-bold">Prendas del pedido</span>
+                <button type="button" @click="agregarItemPedido()" class="bg-emerald-900 hover:bg-emerald-800 text-white px-2.5 py-1 rounded-lg font-bold">+ Agregar renglón</button>
+              </div>
+              <template x-for="(it, idx) in nuevo.items" :key="idx">
+                <div class="grid grid-cols-12 gap-1.5 items-center bg-crisCard/70 p-2 rounded-xl border border-emerald-900/50">
+                  <select x-model="it.prenda" @change="onCambiarPrendaItem(it)" class="col-span-4 bg-crisDark border border-emerald-800 rounded-lg px-1.5 py-1.5 text-white">
+                    <template x-for="tp in tiposPrendaCatalogo()" :key="tp">
+                      <option :value="tp" x-text="tp"></option>
+                    </template>
+                  </select>
+                  <select x-model="it.color" class="col-span-3 bg-crisDark border border-emerald-800 rounded-lg px-1.5 py-1.5 text-white">
+                    <template x-for="col in coloresPorPrenda(it.prenda)" :key="col.nombre">
+                      <option :value="col.nombre" x-text="col.nombre"></option>
+                    </template>
+                  </select>
+                  <select x-model="it.talle" class="col-span-2 bg-crisDark border border-emerald-800 rounded-lg px-1.5 py-1.5 text-white">
+                    <template x-for="tl in tallesDisponibles(it.prenda)" :key="tl">
+                      <option :value="tl" x-text="tl"></option>
+                    </template>
+                  </select>
+                  <input type="number" min="1" x-model.number="it.cantidad" class="col-span-2 bg-crisDark border border-emerald-800 rounded-lg px-1.5 py-1.5 text-white text-center" />
+                  <button type="button" @click="quitarItemPedido(idx)" class="col-span-1 text-red-400 font-bold text-center">✕</button>
+                </div>
+              </template>
+            </div>
+
             <div><label class="text-emerald-300">Detalle</label><textarea x-model="nuevo.detalle" required rows="2" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white"></textarea></div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="text-emerald-300">Entrega / Retiro</label>
+                <select x-model="nuevo.modalidad_entrega" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white">
+                  <option value="-">- (Sin coordinar)</option>
+                  <option value="Retiro en Echesortu">Retiro en Echesortu</option>
+                  <option value="Retiro en Zona Sur">Retiro en Zona Sur</option>
+                  <option value="Envío">Envío</option>
+                </select>
+              </div>
+              <div class="flex items-end pb-2">
+                <label class="flex items-center gap-2 text-emerald-200 cursor-pointer">
+                  <input type="checkbox" x-model="nuevo.lienzo_ok" class="accent-crisGold rounded" />
+                  <span>Lienzo OK</span>
+                </label>
+              </div>
+            </div>
+
+            <div x-show="nuevo.modalidad_entrega === 'Envío'">
+              <label class="text-emerald-300">Dirección de envío</label>
+              <input type="text" x-model="nuevo.direccion_envio" placeholder="Calle, altura, piso/depto..." class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" />
+            </div>
+
             <div class="grid grid-cols-2 gap-2"><div><label class="text-emerald-300">Seña ($)</label><input type="number" x-model="nuevo.seña" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div><div><label class="text-emerald-300">Total ($)</label><input type="number" x-model="nuevo.total" required class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div></div>
             <div><label class="text-emerald-300">Etiqueta / Estado</label><input type="text" x-model="nuevo.etiqueta" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div>
             <div><label class="text-emerald-300">Link Drive</label><input type="text" x-model="nuevo.link_carpeta" class="w-full bg-crisDark border border-emerald-800 rounded-xl p-2 text-white" /></div>
